@@ -201,6 +201,9 @@ fun SettingsPage(padding: PaddingValues) {
                 }
             }
             DiscordSetting()
+            SettingRow("Played songs", "Kept only on this phone, for the suggestions on Home") {
+                TextButton(Played::clear, enabled = Played.songs.isNotEmpty()) { Text("Clear") }
+            }
         }
     }
 }

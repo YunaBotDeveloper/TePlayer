@@ -26,8 +26,9 @@ private const val HOUR = 60 * 60 * 1000
 /** What the start page suggests. */
 class HomeModel(app: Application) : AndroidViewModel(app) {
     /** Empty until they are loaded, and without a connection. */
-    var shelves by mutableStateOf(emptyList<Shelf>())
-        private set
+    val shelves get() = similar + own
+    private var similar by mutableStateOf(emptyList<Shelf>()) // to the played songs
+    private var own by mutableStateOf(emptyList<Shelf>()) // the rows of YouTube Music
     private var job: Job? = null
     private var loaded = 0L
     private var signedIn = false
@@ -36,21 +37,26 @@ class HomeModel(app: Application) : AndroidViewModel(app) {
         Played.open(app)
     }
 
-    /** Call this whenever the start page opens. It only asks YouTube once an hour, and after signing in or out. */
+    /** Call this whenever the start page opens. It only asks YouTube once an hour, after signing in or out, and for the first played song. */
     fun load() {
-        val fresh = shelves.isNotEmpty() && SystemClock.elapsedRealtime() - loaded < HOUR && signedIn == Account.signedIn
+        if (Played.songs.isEmpty()) similar = emptyList() // they were cleared in the settings
+        val fresh = own.isNotEmpty() && SystemClock.elapsedRealtime() - loaded < HOUR && signedIn == Account.signedIn &&
+            similar.isEmpty() == Played.songs.isEmpty()
         if (fresh || job?.isActive == true) return
         signedIn = Account.signedIn
         job = viewModelScope.launch {
             val heard = Played.songs.map { it.id }.toSet()
-            val own = async { attempt { Account.home() } }
-            val similar = Played.songs.distinctBy { it.artist }.take(2).map { song ->
+            val rows = async { attempt { Account.home() } }
+            val because = Played.songs.distinctBy { it.artist }.take(2).map { song ->
                 async { attempt { listOf(Shelf("Because you played ${song.title}", Account.radio(song.id).filter { it.id !in heard }.distinctBy { it.id }.take(20))) } }
             }
-            val found = (similar.awaitAll().flatten() + own.await()).filter { it.songs.isNotEmpty() }
-            if (found.isEmpty()) return@launch // the old ones are better than none, and the next visit tries again
-            shelves = found
-            loaded = SystemClock.elapsedRealtime()
+            // without a connection the old ones are better than none, and the next visit tries again
+            because.awaitAll().flatten().filter { it.songs.isNotEmpty() }.let { if (it.isNotEmpty()) similar = it }
+            rows.await().let {
+                if (it.isEmpty()) return@launch
+                own = it
+                loaded = SystemClock.elapsedRealtime()
+            }
         }
     }
 
@@ -65,7 +71,7 @@ class HomeModel(app: Application) : AndroidViewModel(app) {
 /** The songs that were played lately, newest first. Everything here is for the main thread. */
 object Played {
     private var file: File? = null
-    var songs = emptyList<Song>()
+    var songs by mutableStateOf(emptyList<Song>())
         private set
 
     fun open(context: Context) {
@@ -85,5 +91,10 @@ object Played {
         } catch (e: IOException) {
             Log.w("TePlayer", "the played songs are not saved", e)
         }
+    }
+
+    fun clear() {
+        songs = emptyList()
+        file?.delete()
     }
 }
