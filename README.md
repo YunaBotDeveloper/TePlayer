@@ -69,7 +69,7 @@ Discord does not allow its Application IDs in public source code, so you need yo
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
     S[Search and playlists] --> N[NewPipeExtractor]
     P[Player] --> Q{Signed in with Premium?}
     Q -- no --> N
