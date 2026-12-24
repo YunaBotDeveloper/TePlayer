@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -31,23 +32,37 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomAppBarDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailDefaults
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,13 +78,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -98,7 +117,17 @@ private fun App(model: SearchModel) {
     val player = rememberPlayer()
     val song = rememberCurrentMediaItemState(player).mediaItem?.toSong()
     var shown by rememberSaveable { mutableStateOf<Int?>(null) } // the playlist on the screen, null is the start screen
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var menu by remember { mutableStateOf<Song?>(null) } // of the full-screen player
+    var queue by remember { mutableStateOf(false) }
+    val pick: (Tab) -> Unit = {
+        shown = null // a tap on the bar also leaves a playlist
+        tab = it
+    }
+    // Before the pages, whose own Back comes first. Back leaves the app from the first page only.
+    BackHandler(tab != Tab.HOME && shown == null) { tab = Tab.HOME }
+    // A wide window has the pages along its side: a phone on its side is too low for a bar at the bottom.
+    val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
     val pages = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -134,51 +163,78 @@ private fun App(model: SearchModel) {
     val playerColors = remember(colors, cover) { if (cover == null) colors else colors.tintedBy(cover) }
 
     SharedTransitionLayout(Modifier.fillMaxSize()) {
-        Scaffold(
+        Row(
             Modifier.visible(song == null || !open.currentState || !open.targetState) // or a keyboard's focus would walk through what the player covers
                 .noTaps { open.currentState }, // while the player closes
-            bottomBar = {
-                Column(
-                    // the end of the list fades out behind the bar, and does not show behind the phone's own buttons
-                    Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to colors.surface.copy(alpha = 0f), .5f to colors.surface))
-                        .windowInsetsPadding(BottomAppBarDefaults.windowInsets).padding(start = 8.dp, end = 8.dp, top = 16.dp, bottom = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Library.problem?.let {
-                        Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(bottom = 8.dp), MaterialTheme.shapes.large, colors.errorContainer) {
-                            Text(it, Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    if (player != null && song != null) {
-                        val first = remember { MutableTransitionState(false) }.apply { targetState = true }
-                        AnimatedVisibility(first, enter = slideInVertically(motion.slowSpatialSpec()) { it }) {
-                            PlayerBar(player, song, pulls, { go(true) }) {
-                                move.AnimatedVisibility({ !it }, enter = EnterTransition.None, exit = ExitTransition.None) {
-                                    val corner by transition.animateDp({ along() }) { if (it == EnterExitState.Visible) 12.dp else 32.dp }
-                                    NowCover(player, song, RoundedCornerShape(corner), Modifier.sharedElement(rememberSharedContentState("cover"), this, { _, _ -> along() }))
+        ) {
+            if (wide) {
+                // its colour also fills the space beside the camera
+                NavigationRail(windowInsets = NavigationRailDefaults.windowInsets.union(WindowInsets.displayCutout.only(WindowInsetsSides.Start))) {
+                    Spacer(Modifier.weight(1f))
+                    Tab.entries.forEach { NavigationRailItem(tab == it, { pick(it) }, { TabIcon(it, tab == it) }, label = { Text(it.label) }) }
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            Scaffold(
+                // the rail has taken the space of the phone's buttons and camera on its side
+                Modifier.weight(1f).consumeWindowInsets(if (wide) WindowInsets.safeDrawing.only(WindowInsetsSides.Start) else WindowInsets()),
+                bottomBar = {
+                    run {
+                        if (!wide || Library.problem != null || (player != null && song != null)) {
+                            Column(
+                                // everything here floats, and the end of the list fades out behind it
+                                Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to colors.surface.copy(alpha = 0f), .35f to colors.surface))
+                                    .windowInsetsPadding(BottomAppBarDefaults.windowInsets)
+                                    .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
+                                Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
+                            ) {
+                                Library.problem?.let {
+                                    Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth(), MaterialTheme.shapes.large, colors.errorContainer) {
+                                        Text(it, Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+                                    }
                                 }
+                                if (player != null && song != null) {
+                                    val first = remember { MutableTransitionState(false) }.apply { targetState = true }
+                                    AnimatedVisibility(first, enter = slideInVertically(motion.slowSpatialSpec()) { it }) {
+                                        MaterialTheme(playerColors) { // the bar has the colour of the cover too
+                                            PlayerBar(player, song, pulls, { go(true) }) {
+                                                move.AnimatedVisibility({ !it }, enter = EnterTransition.None, exit = ExitTransition.None) {
+                                                    val corner by transition.animateDp({ along() }) { if (it == EnterExitState.Visible) 8.dp else 32.dp }
+                                                    NowCover(player, song, RoundedCornerShape(corner), Modifier.sharedElement(rememberSharedContentState("cover"), this, { _, _ -> along() }))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!wide) TabPill(tab, pick)
                             }
                         }
                     }
-                }
-            },
-        ) { padding ->
-            // the phone's buttons can be at the side; on a tablet the rows would get too long to read
-            val page = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).fillMaxWidth().wrapContentWidth().widthIn(max = 840.dp)
-            SharedTransitionLayout { // its own one, so that a cover on its way to another page stays below the bar
-                AnimatedContent(
-                    Library.playlists.find { it.id == shown },
-                    page,
-                    transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.defaultEffectsSpec()) },
-                    contentKey = { it?.id },
-                ) { playlist ->
-                    val travel: @Composable (Int) -> Modifier = {
-                        Modifier.sharedElement(rememberSharedContentState(it), this@AnimatedContent, { _, _ -> motion.defaultSpatialSpec() })
-                    }
-                    val came = remember { SystemClock.uptimeMillis() } // the transition itself ends much later than it looks
-                    Box(Modifier.noTaps { SystemClock.uptimeMillis() - came < ViewConfiguration.getDoubleTapTimeout() }) {
-                        if (playlist == null) pages.SaveableStateProvider("start") { StartPage(model, player, padding, travel) { shown = it } }
-                        else PlaylistPage(playlist, player, padding, travel(playlist.id)) { shown = null }
+                },
+            ) { padding ->
+                // the phone's buttons can be at the side; on a tablet the rows would get too long to read
+                val page = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).fillMaxWidth().wrapContentWidth().widthIn(max = 840.dp)
+                SharedTransitionLayout { // its own one, so that a cover on its way to another page stays below the bar
+                    AnimatedContent(
+                        Library.playlists.find { it.id == shown },
+                        page,
+                        transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.defaultEffectsSpec()) },
+                        contentKey = { it?.id },
+                    ) { playlist ->
+                        val travel: @Composable (Int) -> Modifier = {
+                            Modifier.sharedElement(rememberSharedContentState(it), this@AnimatedContent, { _, _ -> motion.defaultSpatialSpec() })
+                        }
+                        val came = remember { SystemClock.uptimeMillis() } // the transition itself ends much later than it looks
+                        Box(Modifier.noTaps { SystemClock.uptimeMillis() - came < ViewConfiguration.getDoubleTapTimeout() }) {
+                            if (playlist != null) PlaylistPage(playlist, player, padding, travel(playlist.id)) { shown = null }
+                            else pages.SaveableStateProvider(tab.name) { // each page keeps its place while another one shows
+                                when (tab) {
+                                    Tab.HOME -> HomePage(player, padding, travel, { tab = Tab.SEARCH }) { shown = it }
+                                    Tab.SEARCH -> SearchPage(model, player, padding)
+                                    Tab.LIBRARY -> LibraryPage(player, padding, travel) { shown = it }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -186,18 +242,21 @@ private fun App(model: SearchModel) {
         if (player != null && song != null) {
             move.AnimatedVisibility({ it }, enter = slideInVertically(along()) { it }, exit = slideOutVertically(along()) { it }) {
                 val top by transition.animateDp({ along() }) { if (it == EnterExitState.Visible) 0.dp else 48.dp }
+                val page by animateColorAsState(playerColors.surface, motion.slowEffectsSpec())
                 MaterialTheme(playerColors) {
                     Surface(
                         Modifier.fillMaxSize().semantics { paneTitle = "Player" }.then(pulls).noTaps { transition.currentState != EnterExitState.Visible },
                         shape = RoundedCornerShape(topStart = top, topEnd = top),
-                        color = animateColorAsState(playerColors.surface, motion.slowEffectsSpec()).value,
+                        color = page,
                         contentColor = playerColors.onSurface, // by itself it is black for every colour on the way
                     ) {
-                        FullPlayer(player, song, { go(false) }, { menu = song }) {
-                            val corner by transition.animateDp({ along() }) { if (it == EnterExitState.Visible) 32.dp else 12.dp }
+                        FullPlayer(player, song, { go(false) }, { queue = true }, { menu = song }) { filling ->
+                            val corner by transition.animateDp({ along() }) { if (it != EnterExitState.Visible) 12.dp else if (filling) 0.dp else 32.dp }
                             NowCover(
                                 player, song, RoundedCornerShape(corner),
-                                Modifier.sharedElement(rememberSharedContentState("cover"), this@AnimatedVisibility, { _, _ -> along() }).aspectRatio(1f), large = true,
+                                Modifier.sharedElement(rememberSharedContentState("cover"), this@AnimatedVisibility, { _, _ -> along() })
+                                    .then(if (filling) Modifier.fillMaxSize().melt(page) else Modifier.aspectRatio(1f)),
+                                large = true, shrink = !filling,
                             )
                         }
                     }
@@ -221,6 +280,28 @@ private fun App(model: SearchModel) {
         }
     }
     menu?.let { SongSheet(it, null) { menu = null } }
+    if (queue && player != null) QueueSheet(player) { queue = false }
+}
+
+@Composable
+private fun TabIcon(tab: Tab, chosen: Boolean) = Icon(painterResource(if (chosen) tab.chosen else tab.icon), null)
+
+/** The pages as a floating pill of icons. The page that shows has a lighter pill behind its icon. */
+@Composable
+private fun TabPill(tab: Tab, pick: (Tab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth(), CircleShape, colors.surfaceContainerHigh, shadowElevation = 3.dp) {
+        Row(Modifier.selectableGroup().padding(6.dp)) {
+            Tab.entries.forEach {
+                val behind by animateColorAsState(if (tab == it) colors.surfaceBright else colors.surfaceBright.copy(alpha = 0f), MaterialTheme.motionScheme.fastEffectsSpec())
+                Box(
+                    Modifier.weight(1f).height(48.dp).clip(CircleShape).background(behind)
+                        .selectable(tab == it, role = Role.Tab) { pick(it) }.semantics { contentDescription = it.label },
+                    Alignment.Center,
+                ) { TabIcon(it, tab == it) }
+            }
+        }
+    }
 }
 
 /** For a page that is just coming: the second of two quick taps would hit whatever is under the finger now. Swipes go through. */

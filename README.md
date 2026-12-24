@@ -12,8 +12,8 @@ Works without an account. With YouTube Premium you can sign in for 256 kbps soun
 [![Kotlin and Jetpack Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](app/src/main/kotlin/app/teplayer)
 [![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
 
-<img src="docs/start.png" width="24%" alt="The start screen with liked songs and playlists">
-<img src="docs/search.png" width="24%" alt="Search results">
+<img src="docs/start.png" width="24%" alt="The home screen with liked songs and playlists">
+<img src="docs/playlist.png" width="24%" alt="A playlist in dark mode">
 <img src="docs/player.png" width="24%" alt="The full-screen player, coloured like the album cover">
 <img src="docs/settings.png" width="24%" alt="The settings in dark mode">
 
@@ -23,10 +23,10 @@ Works without an account. With YouTube Premium you can sign in for 256 kbps soun
 
 | | |
 |---|---|
-| 🔎 **Search and play** | Tap a song and the rest of the list follows, then similar songs. The music goes on when the app is closed, with controls in the notification and on the lock screen. |
+| 🔎 **Search and play** | The search box suggests while you type and keeps your earlier searches on the phone. Tap a song and the rest of the list follows, then similar songs. Shuffle, repeat, or look at the queue. The music goes on when the app is closed, with controls in the notification and on the lock screen. |
 | ❤️ **Your library** | Like songs, make playlists, and copy a whole YouTube Music playlist by its link. All of it is stored on your phone. |
 | 🎧 **YouTube Premium** | Sign in on Google's own page for 256 kbps sound, your liked music and your private playlists. |
-| 🎨 **Material 3** | The player takes its colours from the album cover (Android 8.1 or newer), the rest from your wallpaper (Android 12 or newer). Light, dark, or like your phone. |
+| 🎨 **Material 3** | The app is black and white, the player takes its colours from the album cover (Android 8.1 or newer). Light, dark, or like your phone. |
 | 💬 **Discord** | Shows the song on your Discord profile, through Discord's official login. |
 
 ## Good to know

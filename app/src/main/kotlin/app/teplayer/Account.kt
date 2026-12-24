@@ -13,6 +13,7 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.concurrent.thread
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,7 +24,8 @@ import org.json.JSONObject
 
 /**
  * The user's own YouTube account, for Premium sound and private playlists; everything else works without it. Makes the
- * requests of YouTube Music's web player, with the cookies that Google's sign-in page left behind. [radio] also works for guests.
+ * requests of YouTube Music's web player, with the cookies that Google's sign-in page left behind. [radio] and
+ * [suggestions] also work for guests.
  */
 object Account {
     private const val MUSIC = "https://music.youtube.com"
@@ -48,7 +50,9 @@ object Account {
         solver = Solver(context.applicationContext, web)
         file = File(context.noBackupFilesDir, "account") // whoever has this file can use the account, so no copy in the cloud
         val saved = if (file.exists()) file.readText().split("\n") else return
-        if (saved.size == 2) session = Session(saved[1], saved[0]) // otherwise the phone went off while saving it
+        if (saved.size != 2) return // the phone went off while saving it
+        session = Session(saved[1], saved[0])
+        prepare()
     }
 
     /** [cookies] of YouTube, from the browser [userAgent]. An IOException has a message for the user. */
@@ -57,6 +61,16 @@ object Account {
         online { if (!isAccepted(new)) throw IOException("The sign-in did not work, please try again") }
         file.writeText("$userAgent\n$cookies")
         session = new
+        prepare()
+    }
+
+    /** Gets YouTube's player ready, or the first song of the day would wait seconds for it. */
+    private fun prepare() = thread {
+        try {
+            solver.player()
+        } catch (e: Exception) {
+            Log.w("TePlayer", "YouTube's player is not ready yet", e) // the first song tries again
+        }
     }
 
     fun signOut() {
@@ -131,6 +145,13 @@ object Account {
         val page = ask("next", JSONObject().put("videoId", song).put("playlistId", "RDAMVM$song"))
         find(page, "playlistPanelRenderer").flatMap { find(it, "contents") }.mapNotNull(::toRadioSong)
     }
+
+    /** Searches that begin like this text. Always asked like a guest, so that what is typed does not go to the account. */
+    suspend fun suggestions(text: String): List<String> = online {
+        toSuggestions(ask("music/get_search_suggestions", JSONObject().put("input", text), null))
+    }
+
+    internal fun toSuggestions(answer: JSONObject) = find(answer, "searchSuggestionRenderer").map { it.text("suggestion") }
 
     /** A page of YouTube Music, and what [read] makes of every [item] in its [shelf], also of those that it only loads while scrolling. */
     private fun <T : Any> browse(id: String, shelf: String, item: String, read: (JSONObject) -> T?): Pair<JSONObject, List<T>> {

@@ -55,6 +55,22 @@ class AccountTest {
         assertNull("not a song", Account.toRadioSong(JSONObject("""{"automixPreviewVideoRenderer": {}}""")))
     }
 
+    @Test
+    fun readsSuggestions() {
+        val answer = """{"contents": [{"searchSuggestionsSectionRenderer": {"contents": [
+            {"searchSuggestionRenderer": {"suggestion": {"runs": [{"text": "never gon", "bold": true}, {"text": "na give you up"}]}}},
+            {"musicResponsiveListItemRenderer": {}}]}}]}"""
+        assertEquals(listOf("never gonna give you up"), Account.toSuggestions(JSONObject(answer)))
+    }
+
+    @Test
+    fun keepsEarlierSearches() {
+        assertEquals(listOf("B", "a"), listOf("a", "b").withNewest(" B "))
+        assertEquals("one line each", listOf("a b"), emptyList<String>().withNewest("a\nb"))
+        assertEquals(50, List(50) { "$it" }.withNewest("new").size)
+        assertEquals("an empty file is one empty line", listOf("a"), listOf("").withNewest("a"))
+    }
+
     /** Premium sound that can't come any more must fail at once, a retry would only be silence. */
     @Test
     fun playsLikeAGuestAfterSigningOut() {
@@ -67,6 +83,13 @@ class AccountTest {
     fun findsSongsToGoOnWith() {
         val songs = runBlocking { Account.radio("dQw4w9WgXcQ") }
         assertTrue("only ${songs.size} songs", songs.size > 20)
+    }
+
+    /** Talks to the real YouTube. If this fails, the search box only offers earlier searches. */
+    @Test
+    fun suggestsSearches() {
+        val found = runBlocking { Account.suggestions("never gon") }
+        assertTrue("$found", "never gonna give you up" in found)
     }
 
     /** Talks to the real YouTube, like [YouTubeTest]. If this fails, YouTube changed its pages and private playlists break too. */

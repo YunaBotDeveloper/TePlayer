@@ -51,6 +51,8 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        // finding a song takes about a second, with the start of the next one already here Next does not wait for that
+        player.preloadConfiguration = ExoPlayer.PreloadConfiguration(10 * C.MICROS_PER_SECOND)
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 // Premium sound that stops working must not stop the music, it goes on from here in the quality for guests

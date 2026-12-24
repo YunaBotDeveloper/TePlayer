@@ -14,9 +14,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.expressiveLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +61,7 @@ fun chooseTheme(context: Context, choice: ThemeChoice) {
     }
 }
 
-/** Everything the app shows goes in here. Takes the colours of the wallpaper since Android 12. */
+/** Everything the app shows goes in here. */
 @Composable
 fun TePlayerTheme(content: @Composable () -> Unit) {
     val activity = LocalActivity.current as ComponentActivity
@@ -80,16 +78,32 @@ fun TePlayerTheme(content: @Composable () -> Unit) {
         activity.enableEdgeToEdge(bars, bars)
         onDispose {}
     }
-    MaterialExpressiveTheme(
-        colorScheme = when {
-            Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(activity) else dynamicLightColorScheme(activity)
-            dark -> darkColorScheme()
-            else -> expressiveLightColorScheme()
-        },
-        typography = typography,
-        content = content,
-    )
+    MaterialExpressiveTheme(colorScheme = if (dark) night else day, typography = typography, content = content)
 }
+
+// Black and white, like Mochy and SimpMusic: the colour on a page comes from its covers.
+private val ink = Color(0xFF111111)
+private val paper = Color(0xFFF4F4F4)
+private val night = darkColorScheme(
+    primary = paper, onPrimary = ink, primaryContainer = Color(0xFF2C2C2C), onPrimaryContainer = paper, inversePrimary = ink,
+    secondary = Color(0xFFC8C8C8), onSecondary = ink, secondaryContainer = Color(0xFF2A2A2A), onSecondaryContainer = paper,
+    tertiary = Color(0xFFC8C8C8), onTertiary = ink, tertiaryContainer = Color(0xFF2A2A2A), onTertiaryContainer = paper,
+    background = Color.Black, onBackground = paper, surface = Color.Black, onSurface = paper,
+    surfaceVariant = Color(0xFF2A2A2A), onSurfaceVariant = Color(0xFFABABAB), surfaceTint = paper,
+    inverseSurface = paper, inverseOnSurface = ink, outline = Color(0xFF727272), outlineVariant = Color(0xFF333333),
+    surfaceDim = Color.Black, surfaceBright = Color(0xFF303030), surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0F0F0F),
+    surfaceContainer = Color(0xFF151515), surfaceContainerHigh = Color(0xFF1D1D1D), surfaceContainerHighest = Color(0xFF282828),
+)
+private val day = lightColorScheme(
+    primary = ink, onPrimary = Color.White, primaryContainer = Color(0xFFE6E6E6), onPrimaryContainer = ink, inversePrimary = paper,
+    secondary = Color(0xFF444444), onSecondary = Color.White, secondaryContainer = Color(0xFFE6E6E6), onSecondaryContainer = ink,
+    tertiary = Color(0xFF444444), onTertiary = Color.White, tertiaryContainer = Color(0xFFE6E6E6), onTertiaryContainer = ink,
+    background = Color.White, onBackground = ink, surface = Color.White, onSurface = ink,
+    surfaceVariant = Color(0xFFE6E6E6), onSurfaceVariant = Color(0xFF5C5C5C), surfaceTint = ink,
+    inverseSurface = ink, inverseOnSurface = paper, outline = Color(0xFF8A8A8A), outlineVariant = Color(0xFFD2D2D2),
+    surfaceDim = Color(0xFFDCDCDC), surfaceBright = Color.White, surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8F8F8),
+    surfaceContainer = Color(0xFFF3F3F3), surfaceContainerHigh = Color(0xFFEDEDED), surfaceContainerHighest = Color(0xFFE5E5E5),
+)
 
 /** The strongest colour of a cover. Takes a few milliseconds, and the picture must not be a hardware bitmap. */
 fun mainColor(cover: Bitmap): Color? {
@@ -106,9 +120,9 @@ fun ColorScheme.tintedBy(cover: Color): ColorScheme {
     val (hue, strength) = hct(cover)
     fun c(chroma: Float, tone: Float) = Color(ColorUtils.M3HCTToColor(hue, minOf(chroma, strength), tone))
     return if (surface.luminance() < .5f) copy(
-        surface = c(40f, 20f), onSurface = c(16f, 95f), onSurfaceVariant = c(24f, 80f), surfaceContainerHighest = c(40f, 30f),
-        primary = c(60f, 80f), onPrimary = c(60f, 20f), primaryContainer = c(60f, 80f), onPrimaryContainer = c(60f, 20f),
-        secondaryContainer = c(40f, 35f), onSecondaryContainer = c(16f, 95f),
+        surface = c(32f, 8f), onSurface = c(8f, 96f), onSurfaceVariant = c(16f, 80f), surfaceContainerHighest = c(40f, 22f),
+        primary = c(48f, 85f), onPrimary = c(48f, 15f), primaryContainer = c(48f, 85f), onPrimaryContainer = c(48f, 15f),
+        secondaryContainer = c(40f, 25f), onSecondaryContainer = c(8f, 96f),
     ) else copy(
         surface = c(40f, 88f), onSurface = c(40f, 10f), onSurfaceVariant = c(40f, 30f), surfaceContainerHighest = c(40f, 80f),
         primary = c(60f, 35f), onPrimary = c(8f, 100f), primaryContainer = c(60f, 35f), onPrimaryContainer = c(8f, 100f),
