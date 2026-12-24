@@ -102,18 +102,19 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<SearchModel>()
+    private val home by viewModels<HomeModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Account.open(this)
         Library.open(File(filesDir, "library.json"))
-        setContent { TePlayerTheme { App(model) } }
+        setContent { TePlayerTheme { App(model, home) } }
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun App(model: SearchModel) {
+private fun App(model: SearchModel, home: HomeModel) {
     val player = rememberPlayer()
     val song = rememberCurrentMediaItemState(player).mediaItem?.toSong()
     var shown by rememberSaveable { mutableStateOf<Int?>(null) } // the playlist on the screen, null is the start screen
@@ -229,9 +230,10 @@ private fun App(model: SearchModel) {
                             if (playlist != null) PlaylistPage(playlist, player, padding, travel(playlist.id)) { shown = null }
                             else pages.SaveableStateProvider(tab.name) { // each page keeps its place while another one shows
                                 when (tab) {
-                                    Tab.HOME -> HomePage(player, padding, travel, { tab = Tab.SEARCH }) { shown = it }
+                                    Tab.HOME -> HomePage(home, player, padding, travel, { tab = Tab.SEARCH }) { shown = it }
                                     Tab.SEARCH -> SearchPage(model, player, padding)
                                     Tab.LIBRARY -> LibraryPage(player, padding, travel) { shown = it }
+                                    Tab.SETTINGS -> SettingsPage(padding)
                                 }
                             }
                         }

@@ -102,19 +102,21 @@ object Library {
 
     private fun toJson(playlists: List<Playlist>) = JSONArray(
         playlists.map { playlist ->
-            val songs = playlist.songs.map {
-                JSONObject().put("id", it.id).put("title", it.title).put("artist", it.artist).put("seconds", it.seconds).put("cover", it.cover)
-            }
-            JSONObject().put("id", playlist.id).put("name", playlist.name).put("songs", JSONArray(songs))
+            JSONObject().put("id", playlist.id).put("name", playlist.name).put("songs", playlist.songs.toJson())
         }
     ).toString()
 
     private fun fromJson(text: String): List<Playlist> = JSONArray(text).objects().map { playlist ->
-        val songs = playlist.getJSONArray("songs").objects().map {
-            Song(it.getString("id"), it.getString("title"), it.getString("artist"), it.getLong("seconds"), it.getString("cover"))
-        }
-        Playlist(playlist.getInt("id"), playlist.getString("name"), songs)
+        Playlist(playlist.getInt("id"), playlist.getString("name"), playlist.getJSONArray("songs").toSongs())
     }.also { require(it.first().id == LIKED) }
+}
 
-    private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
+internal fun List<Song>.toJson() = JSONArray(
+    map { JSONObject().put("id", it.id).put("title", it.title).put("artist", it.artist).put("seconds", it.seconds).put("cover", it.cover) }
+)
+
+internal fun JSONArray.toSongs() = objects().map {
+    Song(it.getString("id"), it.getString("title"), it.getString("artist"), it.getLong("seconds"), it.getString("cover"))
 }

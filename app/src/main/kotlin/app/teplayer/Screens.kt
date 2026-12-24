@@ -6,11 +6,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -93,6 +93,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.Player
 import java.util.Calendar
 
@@ -101,26 +102,15 @@ enum class Tab(val label: String, val icon: Int, val chosen: Int) {
     HOME("Home", R.drawable.home, R.drawable.home_filled),
     SEARCH("Search", R.drawable.search, R.drawable.search),
     LIBRARY("Library", R.drawable.library, R.drawable.library_filled),
+    SETTINGS("Settings", R.drawable.settings, R.drawable.settings_filled),
 }
 
-/** The name of a page, with the settings beside it. */
+/** The name of a page. */
 @Composable
-private fun PageTitle(title: String) {
-    Row(
-        Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, Modifier.weight(1f).semantics { heading() }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMediumEmphasized)
-        SettingsButton()
-    }
-}
-
-@Composable
-private fun SettingsButton() {
-    var settings by rememberSaveable { mutableStateOf(false) }
-    IconButton({ settings = true }) { Icon(painterResource(R.drawable.settings), "Settings") }
-    if (settings) SettingsSheet { settings = false }
-}
+fun PageTitle(title: String) = Text(
+    title, Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets).padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp).semantics { heading() },
+    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMediumEmphasized,
+)
 
 /** A cover across the top of a page, under the status bar, with [content] on it. On a low window it leaves room for the rest. */
 @Composable
@@ -132,9 +122,9 @@ private fun TopPicture(cover: String, modifier: Modifier, content: @Composable B
     }
 }
 
-/** Something to play right away: the playlists as small tiles, and the newest liked songs. [travel] makes a cover move to the page of its playlist. */
+/** Something to play right away: the playlists, the newest liked songs, and what YouTube suggests. [travel] makes a cover move to the page of its playlist. */
 @Composable
-fun HomePage(player: Player?, padding: PaddingValues, travel: @Composable (Int) -> Modifier, onSearch: () -> Unit, onOpen: (Int) -> Unit) {
+fun HomePage(home: HomeModel, player: Player?, padding: PaddingValues, travel: @Composable (Int) -> Modifier, onSearch: () -> Unit, onOpen: (Int) -> Unit) {
     val liked = Library.playlists.first()
     val tiles = Library.playlists.filter { it.id != Library.LIKED || it.songs.isNotEmpty() }.take(6)
     val greeting = when (remember { Calendar.getInstance()[Calendar.HOUR_OF_DAY] }) {
@@ -146,17 +136,22 @@ fun HomePage(player: Player?, padding: PaddingValues, travel: @Composable (Int) 
     val top = tiles.firstOrNull { list -> list.songs.any { it.cover.isNotEmpty() } }
     // a card is round where its cover is: a round corner at the bottom would cut into the first letter of the text there
     val card = MaterialTheme.shapes.large.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize)
+    var menu by remember { mutableStateOf<Song?>(null) }
+    // also when the app comes back after hours in the background
+    LifecycleResumeEffect(Account.signedIn) {
+        home.load()
+        onPauseOrDispose {}
+    }
     Column(Modifier.semantics { paneTitle = "Home" }) {
         if (top == null) PageTitle(greeting)
-        if (tiles.isEmpty()) {
-            return@Column Sign("Like a song or make a playlist, and it shows up here", PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding())) {
-                Button(onSearch) { Text("Find a song") }
-            }
-        }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = padding.calculateBottomPadding()), Arrangement.spacedBy(8.dp)) {
+            if (tiles.isEmpty()) {
+                // at the top and not in the middle: the suggestions arrive a moment later, and the button must not jump then
+                Text("Like a song or make a playlist, and it shows up here", Modifier.padding(horizontal = 16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onSearch, Modifier.padding(horizontal = 16.dp)) { Text("Find a song") }
+            }
             if (top != null) {
                 TopPicture(top.songs.first { it.cover.isNotEmpty() }.cover, Modifier) {
-                    Box(Modifier.align(Alignment.TopEnd).windowInsetsPadding(TopAppBarDefaults.windowInsets).padding(4.dp)) { SettingsButton() }
                     Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp)) {
                         Text(greeting, style = MaterialTheme.typography.titleMedium)
                         Text(top.name, Modifier.semantics { heading() }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLargeEmphasized)
@@ -172,8 +167,8 @@ fun HomePage(player: Player?, padding: PaddingValues, travel: @Composable (Int) 
                     }
                 }
             }
-            Text("Your playlists", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleLargeEmphasized)
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (tiles.isNotEmpty()) Text("Your playlists", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleLargeEmphasized)
+            if (tiles.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 rows(tiles, { it.id }) { playlist ->
                     Surface({ onOpen(playlist.id) }, Modifier.width(136.dp).animateItem(), shape = card, color = Color.Transparent) {
                         Column {
@@ -189,22 +184,32 @@ fun HomePage(player: Player?, padding: PaddingValues, travel: @Composable (Int) 
                     }
                 }
             }
-            if (liked.songs.isNotEmpty()) {
-                Text("Liked lately", Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).semantics { heading() }, style = MaterialTheme.typography.titleLargeEmphasized)
+            // the suggestions come last: they arrive a moment after the page, and nothing above them moves then
+            // each row with the list that a tap on it plays
+            val shelves = (if (liked.songs.isEmpty()) emptyList() else listOf(Shelf("Liked lately", liked.songs.take(10)) to liked.songs)) + home.shelves.map { it to it.songs }
+            shelves.forEach { (shelf, queue) ->
+                Text(
+                    shelf.title, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).semantics { heading() },
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLargeEmphasized,
+                )
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(liked.songs.take(10), { _, song -> song.id }) { index, song ->
-                        Surface({ player?.playSongs(liked.songs, index) }, Modifier.width(136.dp).animateItem(), shape = card, color = Color.Transparent) {
-                            Column {
-                                Cover(song.cover, MaterialTheme.shapes.large, Modifier.fillMaxWidth().aspectRatio(1f))
-                                Text(song.title, Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                                Text(song.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                            }
+                    itemsIndexed(shelf.songs, { _, song -> song.id }) { index, song ->
+                        Column(
+                            Modifier.width(136.dp).animateItem().clip(card).combinedClickable(
+                                onLongClickLabel = "More", // the way to like a suggested song or to put it into a playlist
+                                onLongClick = { menu = song },
+                            ) { player?.playSongs(queue, index) },
+                        ) {
+                            Cover(song.cover, MaterialTheme.shapes.large, Modifier.fillMaxWidth().aspectRatio(1f))
+                            Text(song.title, Modifier.padding(top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                            Text(song.artist, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
             }
         }
     }
+    menu?.let { SongSheet(it, null) { menu = null } }
 }
 
 /** The search box, and below it what was found. */
@@ -320,7 +325,7 @@ private fun SearchField(text: String, onText: (String) -> Unit, open: Boolean, o
 /** What a page says while it has nothing to list, with room for a button. Without a [message] it is loading. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Sign(message: String?, padding: PaddingValues, action: @Composable ColumnScope.() -> Unit = {}) {
+private fun Sign(message: String?, padding: PaddingValues) {
     Column(Modifier.fillMaxSize().padding(padding), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         if (message == null) LoadingIndicator(Modifier.size(72.dp).semantics { contentDescription = "Loading" })
         else {
@@ -329,7 +334,6 @@ private fun Sign(message: String?, padding: PaddingValues, action: @Composable C
                 Icon(painterResource(R.drawable.search), null, Modifier.size(40.dp), MaterialTheme.colorScheme.onSecondaryContainer)
             }
             Text(message, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
-            action()
         }
     }
 }

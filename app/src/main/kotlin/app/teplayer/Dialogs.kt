@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,21 +16,17 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -166,16 +164,16 @@ private fun AccountPlaylists(enabled: Boolean, onLink: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** All settings, one below the other. */
 @Composable
-fun SettingsSheet(onClose: () -> Unit) {
+fun SettingsPage(padding: PaddingValues) {
     val context = LocalContext.current
-    ModalBottomSheet(onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Text("Settings", Modifier.padding(horizontal = 24.dp).semantics { heading() }, style = MaterialTheme.typography.headlineSmallEmphasized)
-            Text("Theme", Modifier.padding(start = 24.dp, top = 24.dp, bottom = 8.dp))
+    Column(Modifier.semantics { paneTitle = "Settings" }) {
+        PageTitle("Settings")
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = padding.calculateBottomPadding())) {
+            Text("Theme", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
             FlowRow(
-                Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp).fillMaxWidth(),
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth(),
                 Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                 Arrangement.spacedBy(4.dp),
             ) {
@@ -190,7 +188,7 @@ fun SettingsSheet(onClose: () -> Unit) {
                             ThemeChoice.DARK -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                             ThemeChoice.SYSTEM -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                         },
-                        colors = ToggleButtonDefaults.colors(MaterialTheme.colorScheme.surfaceContainerHighest), // the usual one hardly shows on a sheet
+                        colors = ToggleButtonDefaults.colors(MaterialTheme.colorScheme.surfaceContainerHighest), // the usual one hardly shows on a black page
                     ) { Text(it.label, maxLines = 1) }
                 }
             }
@@ -210,7 +208,7 @@ fun SettingsSheet(onClose: () -> Unit) {
 /** One setting with its control at the end. */
 @Composable
 fun SettingRow(title: String, text: String, modifier: Modifier = Modifier, control: @Composable () -> Unit) = ListItem(
-    modifier = modifier.padding(horizontal = 8.dp),
+    modifier = modifier,
     supportingContent = { Text(text) },
     trailingContent = control,
     verticalAlignment = Alignment.CenterVertically,

@@ -64,6 +64,17 @@ class AccountTest {
     }
 
     @Test
+    fun readsTheStartPage() {
+        val page = """{"contents": [{"musicCarouselShelfRenderer": {
+            "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "Quick "}, {"text": "picks"}]}}},
+            "contents": [
+                {"musicResponsiveListItemRenderer": {"playlistItemData": {"videoId": "line"}}},
+                {"musicTwoRowItemRenderer": {"navigationEndpoint": {"watchEndpoint": {"videoId": "cover"}}}},
+                {"musicTwoRowItemRenderer": {"navigationEndpoint": {"browseEndpoint": {"browseId": "VLalbum"}}}}]}}]}"""
+        assertEquals(listOf("Quick picks" to listOf("line", "cover")), Account.toShelves(JSONObject(page)))
+    }
+
+    @Test
     fun keepsEarlierSearches() {
         assertEquals(listOf("B", "a"), listOf("a", "b").withNewest(" B "))
         assertEquals("one line each", listOf("a b"), emptyList<String>().withNewest("a\nb"))
@@ -90,6 +101,13 @@ class AccountTest {
     fun suggestsSearches() {
         val found = runBlocking { Account.suggestions("never gon") }
         assertTrue("$found", "never gonna give you up" in found)
+    }
+
+    /** Talks to the real YouTube. If this fails, the start page only shows what is similar to the played songs. */
+    @Test
+    fun findsTheStartPage() {
+        val shelves = runBlocking { Account.home() }
+        assertTrue("$shelves", shelves.isNotEmpty() && shelves.all { it.title.isNotEmpty() && it.songs.all { song -> song.seconds > 0 } })
     }
 
     /** Talks to the real YouTube, like [YouTubeTest]. If this fails, YouTube changed its pages and private playlists break too. */

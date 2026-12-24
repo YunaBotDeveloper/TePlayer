@@ -23,7 +23,7 @@ Works without an account. With YouTube Premium you can sign in for 256 kbps soun
 
 | | |
 |---|---|
-| 🔎 **Search and play** | The search box suggests while you type and keeps your earlier searches on the phone. Tap a song and the rest of the list follows, then similar songs. Shuffle, repeat, or look at the queue. The music goes on when the app is closed, with controls in the notification and on the lock screen. |
+| 🔎 **Search and play** | The search box suggests while you type and keeps your earlier searches on the phone. Tap a song and the rest of the list follows, then similar songs. Shuffle, repeat, or look at the queue. The home screen suggests songs like the ones you played, and what YouTube Music suggests. The music goes on when the app is closed, with controls in the notification and on the lock screen. |
 | ❤️ **Your library** | Like songs, make playlists, and copy a whole YouTube Music playlist by its link. All of it is stored on your phone. |
 | 🎧 **YouTube Premium** | Sign in on Google's own page for 256 kbps sound, your liked music and your private playlists. |
 | 🎨 **Material 3** | The app is black and white, the player takes its colours from the album cover (Android 8.1 or newer). Light, dark, or like your phone. |
@@ -89,6 +89,7 @@ flowchart TB
 | `Solver.kt`, `assets/solver.js` | Unscrambles the links to Premium sound |
 | `PlaybackService.kt`, `Player.kt` | Plays the queue in the background |
 | `Library.kt` | Liked songs and playlists, saved as one JSON file |
+| `HomeModel.kt` | The suggestions on the home screen, and the songs played lately, which stay on the phone |
 | `MainActivity.kt`, `Screens.kt`, `SongList.kt`, `PlayerUi.kt`, `Dialogs.kt`, `Theme.kt` | The screens and their colours |
 | `Discord.kt`, `DiscordSetting.kt` | The song on the Discord profile |
 

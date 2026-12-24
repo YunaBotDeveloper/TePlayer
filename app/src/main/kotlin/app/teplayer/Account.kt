@@ -24,8 +24,8 @@ import org.json.JSONObject
 
 /**
  * The user's own YouTube account, for Premium sound and private playlists; everything else works without it. Makes the
- * requests of YouTube Music's web player, with the cookies that Google's sign-in page left behind. [radio] and
- * [suggestions] also work for guests.
+ * requests of YouTube Music's web player, with the cookies that Google's sign-in page left behind. [radio], [home]
+ * and [suggestions] also work for guests.
  */
 object Account {
     private const val MUSIC = "https://music.youtube.com"
@@ -144,6 +144,25 @@ object Account {
     suspend fun radio(song: String): List<Song> = online {
         val page = ask("next", JSONObject().put("videoId", song).put("playlistId", "RDAMVM$song"))
         find(page, "playlistPanelRenderer").flatMap { find(it, "contents") }.mapNotNull(::toRadioSong)
+    }
+
+    /** The rows of songs on YouTube Music's start page. Signed in they are made for the account, for guests they are the hits of the country. */
+    suspend fun home(): List<Shelf> = online {
+        val shelves = toShelves(ask("browse", JSONObject().put("browseId", "FEmusic_home")))
+        // the page leaves out how long the songs are, this has everything
+        val queue = ask("music/get_queue", JSONObject().put("videoIds", JSONArray(shelves.flatMap { it.second }.distinct())))
+        val songs = find(queue, "content").mapNotNull(::toRadioSong).associateBy { it.id }
+        shelves.map { (title, ids) -> Shelf(title, ids.mapNotNull(songs::get)) }.filter { it.songs.size >= 3 }
+    }
+
+    /** The title of each row and the ids of its songs. It leaves out playlists, albums and artists. */
+    internal fun toShelves(page: JSONObject) = find(page, "musicCarouselShelfRenderer").map { shelf ->
+        val ids = find(shelf, "contents").mapNotNull { item ->
+            val id = find(item, "playlistItemData").firstOrNull()?.optString("videoId") // a line in a list, or else a large cover
+                ?: item.optJSONObject("musicTwoRowItemRenderer")?.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")?.optString("videoId")
+            id?.ifEmpty { null }
+        }
+        find(shelf.opt("header"), "title").firstOrNull()?.let { find(it, "runs") }.orEmpty().joinToString("") { it.optString("text") } to ids.distinct()
     }
 
     /** Searches that begin like this text. Always asked like a guest, so that what is typed does not go to the account. */

@@ -36,10 +36,13 @@ class PlaybackService : MediaSessionService() {
     private val scope = MainScope()
     private var last: String? = null // the playing song, if no other one follows it
     private var radio: Job? = null
+    private var heard: String? = null // the song that is playing right now
+    private var hearing: Job? = null
 
     override fun onCreate() {
         super.onCreate()
         Account.open(this)
+        Played.open(this)
         // a notification left by an earlier run has a Play button that does nothing, its queue is gone
         getSystemService(NotificationManager::class.java).cancelAll()
         val http = DefaultHttpDataSource.Factory().setUserAgent(YouTube.USER_AGENT)
@@ -75,7 +78,10 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
-            override fun onEvents(player: Player, events: Player.Events) = playOn(player)
+            override fun onEvents(player: Player, events: Player.Events) {
+                playOn(player)
+                remember(player)
+            }
         })
         Discord.follow(this, player)
         session = MediaSession.Builder(this, player)
@@ -103,6 +109,18 @@ class PlaybackService : MediaSessionService() {
                     delay(30_000) // the connection may be back before the song ends
                 }
             }
+        }
+    }
+
+    /** Keeps songs that play for half a minute, for the suggestions on the start page. Skipped ones say nothing about the user's taste. */
+    private fun remember(player: Player) {
+        val song = player.currentMediaItem?.takeIf { player.isPlaying }
+        if (song?.mediaId == heard) return
+        heard = song?.mediaId
+        hearing?.cancel()
+        if (song != null) hearing = scope.launch {
+            delay(30_000)
+            Played.add(song.toSong())
         }
     }
 
