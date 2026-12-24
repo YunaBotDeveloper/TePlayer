@@ -1,0 +1,16 @@
+# made by the build
+build/
+.gradle/
+.kotlin/
+
+# only for this computer: the path to the Android SDK, the Discord Application ID
+local.properties
+
+# Android Studio
+.idea/
+*.iml
+captures/
+
+# signing keys
+*.jks
+*.keystore
