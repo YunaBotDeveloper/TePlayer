@@ -23,7 +23,7 @@ import org.json.JSONObject
 
 /**
  * The user's own YouTube account, for Premium sound and private playlists; everything else works without it. Makes the
- * requests of YouTube Music's web player, with the cookies that Google's sign-in page left behind.
+ * requests of YouTube Music's web player, with the cookies that Google's sign-in page left behind. [radio] also works for guests.
  */
 object Account {
     private const val MUSIC = "https://music.youtube.com"
@@ -126,6 +126,12 @@ object Account {
         return name.ifEmpty { "Playlist" } to songs.distinctBy { it.id }
     }
 
+    /** About 50 songs that go with this one, it is often the first of them. Signed in, YouTube picks them for the account. */
+    suspend fun radio(song: String): List<Song> = online {
+        val page = ask("next", JSONObject().put("videoId", song).put("playlistId", "RDAMVM$song"))
+        find(page, "playlistPanelRenderer").flatMap { find(it, "contents") }.mapNotNull(::toRadioSong)
+    }
+
     /** A page of YouTube Music, and what [read] makes of every [item] in its [shelf], also of those that it only loads while scrolling. */
     private fun <T : Any> browse(id: String, shelf: String, item: String, read: (JSONObject) -> T?): Pair<JSONObject, List<T>> {
         val page = ask("browse", JSONObject().put("browseId", id))
@@ -155,11 +161,25 @@ object Account {
         val columns = find(item.opt("flexColumns"), "musicResponsiveListItemFlexColumnRenderer").map { it.text("text") }
         val length = find(item.opt("fixedColumns"), "musicResponsiveListItemFixedColumnRenderer").firstOrNull()?.text("text")
             ?: columns.getOrNull(2)?.takeIf { ":" in it }.orEmpty() // in a playlist with collaborators it is before the album
-        val seconds = length.split(":").fold(0L) { sum, part -> sum * 60 + (part.toLongOrNull() ?: 0) }
+        val seconds = seconds(length)
         if (id.isEmpty() || seconds == 0L) return null
         val cover = find(item.opt("thumbnail"), "thumbnails").lastOrNull()?.optString("url").orEmpty()
         return Song(id, columns.getOrElse(0) { "" }, columns.getOrElse(1) { "" }, seconds, YouTube.cover(id, cover))
     }
+
+    /** Null for a song that can't be played, and for anything else in the list. */
+    internal fun toRadioSong(item: JSONObject): Song? {
+        // a song that also has a video comes as both, the first is the one meant
+        val song = (item.optJSONObject("playlistPanelVideoWrapperRenderer")?.optJSONObject("primaryRenderer") ?: item)
+            .optJSONObject("playlistPanelVideoRenderer") ?: return null
+        val id = song.optString("videoId")
+        val seconds = seconds(song.text("lengthText"))
+        if (id.isEmpty() || seconds == 0L || song.has("unplayableText")) return null
+        val cover = find(song.opt("thumbnail"), "thumbnails").lastOrNull()?.optString("url").orEmpty()
+        return Song(id, song.text("title"), song.text("shortBylineText"), seconds, YouTube.cover(id, cover))
+    }
+
+    private fun seconds(length: String) = length.split(":").fold(0L) { sum, part -> sum * 60 + (part.toLongOrNull() ?: 0) }
 
     private fun ask(path: String, body: JSONObject, session: Session? = this.session): JSONObject {
         // the web player changes its version every few days, YouTube accepts today's date in it

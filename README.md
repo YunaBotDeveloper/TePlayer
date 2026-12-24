@@ -23,7 +23,7 @@ Works without an account. With YouTube Premium you can sign in for 256 kbps soun
 
 | | |
 |---|---|
-| 🔎 **Search and play** | Tap a song and the rest of the list follows. The music goes on when the app is closed, with controls in the notification and on the lock screen. |
+| 🔎 **Search and play** | Tap a song and the rest of the list follows, then similar songs. The music goes on when the app is closed, with controls in the notification and on the lock screen. |
 | ❤️ **Your library** | Like songs, make playlists, and copy a whole YouTube Music playlist by its link. All of it is stored on your phone. |
 | 🎧 **YouTube Premium** | Sign in on Google's own page for 256 kbps sound, your liked music and your private playlists. |
 | 🎨 **Material 3** | The player takes its colours from the album cover (Android 8.1 or newer), the rest from your wallpaper (Android 12 or newer). Light, dark, or like your phone. |

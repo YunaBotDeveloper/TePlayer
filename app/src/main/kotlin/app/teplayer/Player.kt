@@ -34,7 +34,7 @@ fun Player.playSongs(songs: List<Song>, start: Int, at: Long = 0) {
     play()
 }
 
-private fun Song.toMediaItem() = MediaItem.Builder()
+fun Song.toMediaItem() = MediaItem.Builder()
     .setMediaId(id)
     .setUri("https://music.youtube.com/watch?v=$id")
     .setMediaMetadata(

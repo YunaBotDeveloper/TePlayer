@@ -1,6 +1,7 @@
 package app.teplayer
 
 import java.io.FileNotFoundException
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -41,11 +42,31 @@ class AccountTest {
         assertNull("an album is not a length", Account.toSong(shared))
     }
 
+    @Test
+    fun readsTheRadio() {
+        fun song(id: String, more: String = "") = """{"playlistPanelVideoRenderer": {"videoId": "$id", "title": {"runs": [{"text": "Title"}]},
+            "longBylineText": {"runs": [{"text": "A"}, {"text": " • "}, {"text": "2M views"}]}, "shortBylineText": {"runs": [{"text": "A"}]},
+            "lengthText": {"runs": [{"text": "3:24"}]}, "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/$id/sd.jpg"}]} $more}}"""
+        val expected = Song("x", "Title", "A", 204, "https://i.ytimg.com/vi/x/mqdefault.jpg")
+        assertEquals(expected, Account.toRadioSong(JSONObject(song("x"))))
+        val both = """{"playlistPanelVideoWrapperRenderer": {"counterpart": [{"counterpartRenderer": ${song("video")}}], "primaryRenderer": ${song("x")}}}"""
+        assertEquals("not its video", expected, Account.toRadioSong(JSONObject(both)))
+        assertNull("can't be played", Account.toRadioSong(JSONObject(song("x", """, "unplayableText": {}"""))))
+        assertNull("not a song", Account.toRadioSong(JSONObject("""{"automixPreviewVideoRenderer": {}}""")))
+    }
+
     /** Premium sound that can't come any more must fail at once, a retry would only be silence. */
     @Test
     fun playsLikeAGuestAfterSigningOut() {
         assertNull("from the start", Account.audio("x"))
         assertThrows("in the middle", FileNotFoundException::class.java) { Account.audio("x", 141) }
+    }
+
+    /** Talks to the real YouTube. If this fails, the music stops after the last song of a list. */
+    @Test
+    fun findsSongsToGoOnWith() {
+        val songs = runBlocking { Account.radio("dQw4w9WgXcQ") }
+        assertTrue("only ${songs.size} songs", songs.size > 20)
     }
 
     /** Talks to the real YouTube, like [YouTubeTest]. If this fails, YouTube changed its pages and private playlists break too. */

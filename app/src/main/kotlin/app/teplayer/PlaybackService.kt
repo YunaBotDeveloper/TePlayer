@@ -3,6 +3,7 @@ package app.teplayer
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.util.Log
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
@@ -22,11 +23,19 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import java.io.FileNotFoundException
 import java.io.IOException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Plays the queue while the app is closed. Media3 adds the notification and lock-screen controls. */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private lateinit var session: MediaSession
+    private val scope = MainScope()
+    private var last: String? = null // the playing song, if no other one follows it
+    private var radio: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -63,6 +72,8 @@ class PlaybackService : MediaSessionService() {
                     player.play()
                 }
             }
+
+            override fun onEvents(player: Player, events: Player.Events) = playOn(player)
         })
         Discord.follow(this, player)
         session = MediaSession.Builder(this, player)
@@ -70,6 +81,27 @@ class PlaybackService : MediaSessionService() {
                 PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             )
             .build()
+    }
+
+    /** While the last song of the queue plays, adds similar ones, so that the music never ends. */
+    private fun playOn(player: Player) {
+        val song = player.currentMediaItem?.mediaId
+            ?.takeIf { player.playWhenReady && player.playbackState != Player.STATE_ENDED && !player.hasNextMediaItem() }
+        if (song == last) return
+        last = song
+        radio?.cancel()
+        radio = scope.launch {
+            while (song != null) {
+                try {
+                    val songs = Account.radio(song)
+                    val queue = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+                    return@launch player.addMediaItems(songs.filter { it.id !in queue }.distinctBy { it.id }.map { it.toMediaItem() })
+                } catch (e: IOException) {
+                    Log.w("TePlayer", "no songs to go on with after $song", e)
+                    delay(30_000) // the connection may be back before the song ends
+                }
+            }
+        }
     }
 
     /** Not for a media button that starts the app: with no queue to play, Android would kill it for not showing a notification. */
@@ -82,6 +114,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         session.player.release()
         session.release()
         super.onDestroy()
