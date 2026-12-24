@@ -38,7 +38,9 @@ Works without an account. With YouTube Premium you can sign in for 256 kbps soun
 
 ## Build it
 
-There is no ready-made app to download. You need a JDK (17 or newer) and the Android SDK with platform 37.2.
+GitHub builds an APK from every change, without the Discord switch. To get it, sign in to GitHub and open the newest run under [Actions](https://github.com/YunaBotDeveloper/TePlayer/actions/workflows/build.yml).
+
+To build it yourself, you need a JDK (17 or newer) and the Android SDK with platform 37.2.
 
 ```bash
 git clone https://github.com/YunaBotDeveloper/TePlayer.git
