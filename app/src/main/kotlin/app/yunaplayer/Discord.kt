@@ -62,7 +62,7 @@ import org.json.JSONObject
  */
 object Discord {
     private const val APP = BuildConfig.DISCORD_APP // the Application ID of YunaPlayer's entry on discord.com/developers
-    private const val RETURN = "teplayer://discord-auth" // the old name, because it must be the redirect that is set on discord.com/developers
+    private const val RETURN = "yunaplayer://discord-auth" // must be the redirect that is set on discord.com/developers, and match the manifest
     private const val AGENT = "DiscordBot (https://square.github.io/okhttp, ${OkHttp.VERSION})" // Discord may block any other form
 
     /** [access] works until [expires], [refresh] gets the next login, once. */

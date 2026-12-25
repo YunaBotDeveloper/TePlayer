@@ -60,7 +60,7 @@ adb install app/build/outputs/apk/release/app-release.apk
 Discord does not allow its Application IDs in public source code, so you need your own. Without one, the app simply has no Discord switch.
 
 1. Create an application on [discord.com/developers](https://discord.com/developers/applications).
-2. Under **OAuth2**, add the redirect `teplayer://discord-auth` and switch on **Public Client**.
+2. Under **OAuth2**, add the redirect `yunaplayer://discord-auth` and switch on **Public Client**.
 3. Fill in the form for the **Discord Social SDK**.
 4. Add the Application ID to `local.properties`:
 
