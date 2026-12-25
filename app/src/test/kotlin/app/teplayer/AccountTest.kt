@@ -75,6 +75,37 @@ class AccountTest {
     }
 
     @Test
+    fun findsTheRightArtist() {
+        fun answer(vararg names: String) = JSONObject(names.joinToString(",", "{\"contents\": [", "]}") {
+            """{"musicResponsiveListItemRenderer": {"navigationEndpoint": {"browseEndpoint": {"browseId": "UC $it"}},
+                "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "$it"}]}}}]}}"""
+        })
+        fun find(names: String, vararg found: String) = Account.toArtistIds(answer(*found), names)
+        assertEquals("a band", listOf("simon & garfunkel" to "UC Simon & Garfunkel"), find("simon & garfunkel", "Simon", "Simon & Garfunkel"))
+        assertEquals(
+            "in the order of the song", listOf("The Chainsmokers" to "UC The Chainsmokers", "Coldplay" to "UC Coldplay"),
+            find("The Chainsmokers & Coldplay", "Coldplay", "The Chainsmokers", "Avicii", "Coldplay"),
+        )
+        assertEquals("a band among others", listOf("X" to "UC X", "A & B" to "UC A & B"), find("X, A & B", "A & B", "X"))
+        assertEquals("part of a name", emptyList<Any>(), find("Paul Simon", "Paul", "Simon"))
+        assertEquals("signs", listOf("A\$AP" to "UC A\$AP"), find("A\$AP, B", "A\$AP"))
+    }
+
+    @Test
+    fun readsAnArtist() {
+        fun row(title: String, id: String) = """{"musicCarouselShelfRenderer": {
+            "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "$title"}]}}},
+            "contents": [{"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "T"}]}, "subtitle": {"runs": [{"text": "Single"}, {"text": " • "}, {"text": "2024"}]},
+                "thumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "s"}, {"url": "https://x/a=w544-h544-l90"}]}},
+                "overlay": {"watchPlaylistEndpoint": {"playlistId": "$id"}}}}]}}"""
+        val page = """{"header": {"musicImmersiveHeaderRenderer": {"title": {"runs": [{"text": "Name"}]}, "thumbnail": {"thumbnails": [{"url": "s", "width": 540}, {"url": "p", "width": 1080}, {"url": "l", "width": 2048}]},
+            "subscriptionButton": {"title": {"runs": [{"text": "Subscribe"}]}}}},
+            "contents": [${row("Albums", "OLAK1")}, ${row("Singles & EPs", "OLAK2")}, ${row("Featured on", "RD3")}]}"""
+        fun album(id: String) = Album("T", "Name", "Single • 2024", "https://x/a=w320-h320-l90", "https://music.youtube.com/playlist?list=$id")
+        assertEquals(Artist("Name", "p", emptyList(), listOf(album("OLAK1")), listOf(album("OLAK2"))), Account.toArtist(JSONObject(page), emptyList()))
+    }
+
+    @Test
     fun keepsEarlierSearches() {
         assertEquals(listOf("B", "a"), listOf("a", "b").withNewest(" B "))
         assertEquals("one line each", listOf("a b"), emptyList<String>().withNewest("a\nb"))
@@ -94,6 +125,19 @@ class AccountTest {
     fun findsSongsToGoOnWith() {
         val songs = runBlocking { Account.radio("dQw4w9WgXcQ") }
         assertTrue("only ${songs.size} songs", songs.size > 20)
+    }
+
+    /** Talks to the real YouTube. If this fails, the pages of artists and albums are gone or empty. */
+    @Test
+    fun findsAnArtistAndAnAlbum() {
+        val artist = runBlocking { Account.artist("Kevin MacLeod") }!!
+        assertEquals("Kevin MacLeod", artist.name)
+        assertEquals(listOf("The Chainsmokers", "Coldplay"), runBlocking { Account.artists("The Chainsmokers & Coldplay") })
+        assertEquals("only found one by one", listOf("Worship Solutions", "Matthew Zigenis"), runBlocking { Account.artists("Worship Solutions & Matthew Zigenis") })
+        assertEquals(listOf("Simon & Garfunkel"), runBlocking { Account.artists("Simon & Garfunkel") })
+        assertTrue("only ${artist.songs.size} songs", artist.songs.size >= 5)
+        val songs = runBlocking { Account.album(artist.albums.first()) }
+        assertTrue("$songs", songs.all { it.seconds > 0 && it.title.isNotEmpty() })
     }
 
     /** Talks to the real YouTube. If this fails, the search box only offers earlier searches. */

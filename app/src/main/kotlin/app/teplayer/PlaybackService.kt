@@ -3,14 +3,17 @@ package app.teplayer
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
@@ -18,15 +21,18 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import java.io.FileNotFoundException
 import java.io.IOException
+import kotlin.random.Random
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** Plays the queue while the app is closed. Media3 adds the notification and lock-screen controls. */
@@ -56,7 +62,15 @@ class PlaybackService : MediaSessionService() {
             .build()
         // finding a song takes about a second, with the start of the next one already here Next does not wait for that
         player.preloadConfiguration = ExoPlayer.PreloadConfiguration(10 * C.MICROS_PER_SECOND)
+        player.setShuffleOrder(FullShuffle())
+        Queue.player = player
         player.addListener(object : Player.Listener {
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                if (shuffleModeEnabled) player.setShuffleOrder(FullShuffle().cloneAndSet(player.mediaItemCount, player.currentMediaItemIndex))
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) = Queue.refresh(player)
+
             override fun onPlayerError(error: PlaybackException) {
                 // Premium sound that stops working must not stop the music, it goes on from here in the quality for guests
                 if (Account.giveUp(player.currentMediaItem?.mediaId.orEmpty())) return player.prepare()
@@ -78,11 +92,28 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                val stopped = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+                // ran out while the music was paused and the phone asleep: it must not stop the music that starts now
+                val late = playWhenReady && SleepTimer.endsAt.let { it != null && it <= SystemClock.elapsedRealtime() }
+                if (stopped || late) SleepTimer.cancel()
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 playOn(player)
                 remember(player)
             }
         })
+        scope.launch { snapshotFlow { SleepTimer.afterSong }.collect { player.pauseAtEndOfMediaItems = it } }
+        scope.launch {
+            snapshotFlow { SleepTimer.endsAt }.collectLatest { end ->
+                if (end == null) return@collectLatest
+                // in short steps, a long delay does not count the time the phone sleeps
+                while (SystemClock.elapsedRealtime() < end) delay((end - SystemClock.elapsedRealtime()).coerceIn(1, 1000))
+                player.pause()
+                SleepTimer.cancel()
+            }
+        }
         Discord.follow(this, player)
         session = MediaSession.Builder(this, player)
             .setSessionActivity(
@@ -101,9 +132,7 @@ class PlaybackService : MediaSessionService() {
         radio = scope.launch {
             while (song != null) {
                 try {
-                    val songs = Account.radio(song)
-                    val queue = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
-                    return@launch player.addMediaItems(songs.filter { it.id !in queue }.distinctBy { it.id }.map { it.toMediaItem() })
+                    return@launch Queue.addSimilar(Account.radio(song))
                 } catch (e: IOException) {
                     Log.w("TePlayer", "no songs to go on with after $song", e)
                     delay(30_000) // the connection may be back before the song ends
@@ -135,6 +164,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
+        SleepTimer.cancel()
+        Queue.player = null
         session.player.release()
         session.release()
         super.onDestroy()
@@ -187,4 +218,25 @@ private class SongSource(private val http: DataSource) : DataSource by http {
     }
 
     private fun openPiece() = http.open(audio.subrange(done, minOf(512 * 1024, total - done)))
+}
+
+/**
+ * Plays every song: the one that starts comes first, and added ones come after all others. Media3's own order puts both
+ * anywhere, and never plays what is in front of the current song.
+ */
+@OptIn(UnstableApi::class)
+internal class FullShuffle(private val order: List<Int> = emptyList()) :
+    ShuffleOrder by ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), Random.nextLong()) {
+    override fun cloneAndSet(insertionCount: Int, startIndex: Int) =
+        FullShuffle((0 until insertionCount).shuffled().sortedByDescending { it == startIndex })
+
+    override fun cloneAndInsert(insertionIndex: Int, insertionCount: Int) = FullShuffle(
+        order.map { if (it >= insertionIndex) it + insertionCount else it } + (insertionIndex until insertionIndex + insertionCount).shuffled()
+    )
+
+    override fun cloneAndRemove(indexFrom: Int, indexToExclusive: Int) = FullShuffle(
+        order.filter { it !in indexFrom until indexToExclusive }.map { if (it >= indexToExclusive) it - (indexToExclusive - indexFrom) else it }
+    )
+
+    override fun cloneAndClear() = FullShuffle()
 }

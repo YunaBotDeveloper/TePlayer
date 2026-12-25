@@ -1,6 +1,7 @@
 package app.teplayer
 
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -42,9 +42,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,8 +53,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.state.rememberCurrentMediaItemState
 import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
-import androidx.media3.ui.compose.state.rememberPlaylistState
-import androidx.media3.ui.compose.state.rememberShuffleButtonState
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -72,46 +70,57 @@ fun SongList(
     LazyColumn(modifier, state, padding) {
         if (header != null) item(contentType = "header") { header() }
         itemsIndexed(songs, { _, song -> song.id }, { _, _ -> "song" }) { index, song ->
-            val colors = MaterialTheme.colorScheme
             val now = song.id == playing
-            ListItem(
-                onClick = {
-                    val goesOn = now && paused && player?.playbackState != Player.STATE_ENDED
-                    val sameQueue = player?.currentMediaItemIndex == index && player.mediaItemCount == songs.size
-                    if (goesOn && sameQueue) button.onClick() else player?.playSongs(songs, index, if (goesOn) player.currentPosition else 0)
-                },
-                modifier = Modifier.animateItem().semantics { if (now) stateDescription = if (paused) "Paused" else "Playing" },
-                leadingContent = {
-                    Box(Modifier.size(52.dp)) {
-                        Cover(song.cover, MaterialTheme.shapes.small, Modifier.fillMaxSize())
-                        if (now) {
-                            Box(Modifier.fillMaxSize().background(colors.primaryContainer.copy(alpha = .8f), MaterialTheme.shapes.small), Alignment.Center) {
-                                Icon(painterResource(if (paused) R.drawable.play else R.drawable.playing), null, tint = colors.onPrimaryContainer)
-                            }
-                        }
-                    }
-                },
-                trailingContent = { IconButton({ menu = song }) { Icon(painterResource(R.drawable.more), "More for ${song.title}") } },
-                supportingContent = {
-                    val length = DateUtils.formatElapsedTime(song.seconds)
-                    if (largeText()) Text("${song.artist}\n$length")
-                    else Row { // two texts, so that a long name does not push the length out
-                        Text(song.artist, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(" • $length")
-                    }
-                },
-                verticalAlignment = Alignment.CenterVertically,
-                onLongClick = { menu = song },
-                onLongClickLabel = "More",
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), // the three dots bring their own space
-            ) {
-                // the song that plays shows in the colour of its title and the sign on its cover
-                Text(song.title, color = if (now) colors.primary else Color.Unspecified, maxLines = if (largeText()) 3 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.run { if (now) bodyLargeEmphasized else bodyLarge })
-            }
+            SongRow(song, now, paused, Modifier.animateItem(), {
+                val goesOn = now && paused && player?.playbackState != Player.STATE_ENDED
+                val sameQueue = player?.currentMediaItemIndex == index && player.mediaItemCount == songs.size
+                if (goesOn && sameQueue) button.onClick() else player?.playSongs(songs, index, if (goesOn) player.currentPosition else 0)
+            }, { menu = song })
         }
     }
     menu?.let { SongSheet(it, playlist) { menu = null } }
+}
+
+/** One song of a list. [now] is for the one that plays. At its [end] are three dots, if nothing else. */
+@Composable
+fun SongRow(
+    song: Song, now: Boolean, paused: Boolean, modifier: Modifier, onClick: () -> Unit, onMenu: () -> Unit,
+    end: @Composable () -> Unit = { IconButton(onMenu) { Icon(painterResource(R.drawable.more), "More for ${song.title}") } },
+) {
+    val colors = MaterialTheme.colorScheme
+    ListItem(
+        onClick = onClick,
+        modifier = modifier.semantics { if (now) stateDescription = if (paused) "Paused" else "Playing" },
+        leadingContent = {
+            Box(Modifier.size(52.dp)) {
+                Cover(song.cover, MaterialTheme.shapes.small, Modifier.fillMaxSize())
+                if (now) {
+                    Box(Modifier.fillMaxSize().background(colors.primaryContainer.copy(alpha = .8f), MaterialTheme.shapes.small), Alignment.Center) {
+                        Icon(painterResource(if (paused) R.drawable.play else R.drawable.playing), null, tint = colors.onPrimaryContainer)
+                    }
+                }
+            }
+        },
+        trailingContent = end,
+        supportingContent = {
+            val length = DateUtils.formatElapsedTime(song.seconds)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (largeText()) Text("${song.artist}\n$length")
+                else { // two texts, so that a long name does not push the length out
+                    Text(song.artist, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(" • $length")
+                }
+            }
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        onLongClick = onMenu,
+        onLongClickLabel = "More",
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), // the three dots bring their own space
+    ) {
+        // the song that plays shows in the colour of its title and the sign on its cover
+        Text(song.title, color = if (now) colors.primary else Color.Unspecified, maxLines = if (largeText()) 3 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.run { if (now) bodyLargeEmphasized else bodyLarge })
+    }
 }
 
 /** Whether the user chose text so large that things beside each other no longer fit. */
@@ -131,16 +140,25 @@ fun Cover(url: String, shape: Shape, modifier: Modifier, large: Boolean = false)
 /** For a picture across the page: it darkens at the top for what lies on it, and melts into the page at the bottom. */
 fun Modifier.melt(page: Color) = drawWithContent {
     drawContent()
-    drawRect(Brush.verticalGradient(0f to page.copy(alpha = .6f), .25f to page.copy(alpha = 0f), .45f to page.copy(alpha = 0f), 1f to page))
+    drawRect(Brush.verticalGradient(0f to page.copy(alpha = .75f), .18f to page.copy(alpha = .55f), .35f to page.copy(alpha = 0f), .45f to page.copy(alpha = 0f), 1f to page))
 }
 
-/** Everything that can be done with one song. [from] is the playlist it was opened in. */
+/** Everything that can be done with one song. [from] is the playlist it was opened in. [onSleep] opens the sleep timer, for the song that plays. */
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SongSheet(song: Song, from: Int?, onClose: () -> Unit) {
+fun SongSheet(song: Song, from: Int?, onSleep: (() -> Unit)? = null, onClose: () -> Unit) {
     var naming by remember { mutableStateOf(false) }
     val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val openArtist = LocalArtist.current
+    val playing = remember { Queue.player?.currentMediaItem?.mediaId == song.id }
+    fun close(then: () -> Unit = {}) {
+        scope.launch { sheet.hide() }.invokeOnCompletion {
+            onClose()
+            then()
+        }
+    }
     ModalBottomSheet(onClose, sheetState = sheet) {
         val row = ListItemDefaults.colors(containerColor = Color.Transparent)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
@@ -152,11 +170,46 @@ fun SongSheet(song: Song, from: Int?, onClose: () -> Unit) {
                 }
                 Heart(song)
             }
+            if (onSleep != null) {
+                ListItem(
+                    onClick = { close(onSleep) },
+                    leadingContent = { Icon(painterResource(R.drawable.bedtime), null) },
+                    supportingContent = sleepText()?.let { { Text(it) } },
+                    colors = row,
+                ) { Text("Sleep timer") }
+            }
+            if (!playing) {
+                ListItem(
+                    onClick = {
+                        Queue.playNext(song)
+                        Toast.makeText(context, "Plays next", Toast.LENGTH_SHORT).show()
+                        close()
+                    },
+                    leadingContent = { Icon(painterResource(R.drawable.playlist_play), null) },
+                    colors = row,
+                ) { Text("Play next") }
+                ListItem(
+                    onClick = {
+                        Queue.add(song)
+                        Toast.makeText(context, "Added to the queue", Toast.LENGTH_SHORT).show()
+                        close()
+                    },
+                    leadingContent = { Icon(painterResource(R.drawable.queue), null) },
+                    colors = row,
+                ) { Text("Add to queue") }
+            }
+            if (song.artist.isNotBlank()) {
+                ListItem(
+                    onClick = { close { openArtist(song.artist) } },
+                    leadingContent = { Icon(painterResource(R.drawable.person), null) },
+                    colors = row,
+                ) { Text("Go to artist") }
+            }
             if (from != null && from != Library.LIKED) {
                 ListItem(
                     onClick = {
                         Library.remove(from, song)
-                        scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
+                        close()
                     },
                     leadingContent = { Icon(painterResource(R.drawable.playlist_remove), null) },
                     colors = row,
@@ -179,26 +232,6 @@ fun SongSheet(song: Song, from: Int?, onClose: () -> Unit) {
         }
     }
     if (naming) PlaylistDialog("New playlist", { "Create" }, onClose = { naming = false }) { Library.create(it, listOf(song)) }
-}
-
-/** The songs that are lined up, in the order of their list. A tap plays on from there. */
-@OptIn(UnstableApi::class)
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun QueueSheet(player: Player, onClose: () -> Unit) {
-    val queue = rememberPlaylistState(player)
-    val songs = List(queue.mediaItemCount) { queue.getMediaItemAt(it).toSong() }
-    ModalBottomSheet(onClose, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
-        Text("Queue", Modifier.padding(horizontal = 24.dp).semantics { heading() }, style = MaterialTheme.typography.headlineSmallEmphasized)
-        Text(
-            // shortcut: the list is not in shuffled order, the app can't ask the player for that order. Shuffle the list itself if that gets annoying
-            if (rememberShuffleButtonState(player).shuffleOn) "Shuffle is on, so the songs play in another order" else "In the order they play",
-            Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp),
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        SongList(songs, player, null, rememberLazyListState(queue.currentMediaItemIndex.coerceAtLeast(0)), PaddingValues(bottom = 16.dp), Modifier)
-    }
 }
 
 @Composable

@@ -6,15 +6,18 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -68,7 +72,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -78,15 +84,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hintText
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -95,6 +105,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.Player
+import java.io.IOException
 import java.util.Calendar
 
 /** The pages that the bar at the bottom leads to. */
@@ -112,28 +123,31 @@ fun PageTitle(title: String) = Text(
     maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMediumEmphasized,
 )
 
-/** A cover across the top of a page, under the status bar, with [content] on it. On a low window it leaves room for the rest. */
+/** The height of the picture at the top of a page. On a low window it leaves room for the rest. */
 @Composable
-private fun TopPicture(cover: String, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
-    val height = (LocalWindowInfo.current.containerDpSize.height * .45f).coerceIn(200.dp, 400.dp)
-    Box(Modifier.fillMaxWidth().height(height)) {
-        Cover(cover, RectangleShape, modifier.fillMaxSize().melt(MaterialTheme.colorScheme.surface), large = true)
+private fun topHeight() = (LocalWindowInfo.current.containerDpSize.height * .45f).coerceIn(200.dp, 400.dp)
+
+/** A cover across the top of a page, under the status bar, with [content] on it. */
+@Composable
+private fun TopPicture(cover: String, modifier: Modifier, large: Boolean = true, content: @Composable BoxScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().height(topHeight())) {
+        Cover(cover, RectangleShape, modifier.fillMaxSize().melt(MaterialTheme.colorScheme.surface), large)
         content()
     }
 }
 
-/** Something to play right away: the playlists, the newest liked songs, and what YouTube suggests. [travel] makes a cover move to the page of its playlist. */
+/** Something to play right away: the liked songs, the playlists, the songs played lately, and what YouTube suggests. [travel] makes a cover move to the page of its playlist. */
 @Composable
 fun HomePage(home: HomeModel, player: Player?, padding: PaddingValues, travel: @Composable (Int) -> Modifier, onSearch: () -> Unit, onOpen: (Int) -> Unit) {
-    val liked = Library.playlists.first()
-    val tiles = Library.playlists.filter { it.id != Library.LIKED || it.songs.isNotEmpty() }.take(6)
+    val lists = Library.playlists.filter { it.id != Library.LIKED || it.songs.isNotEmpty() }
     val greeting = when (remember { Calendar.getInstance()[Calendar.HOUR_OF_DAY] }) {
         in 5..11 -> "Good morning"
         in 12..17 -> "Good afternoon"
         else -> "Good evening"
     }
     // the picture across the top: the first list that has one
-    val top = tiles.firstOrNull { list -> list.songs.any { it.cover.isNotEmpty() } }
+    val top = lists.firstOrNull { list -> list.songs.any { it.cover.isNotEmpty() } }
+    val tiles = lists.filter { it.id != top?.id }.take(6)
     // a card is round where its cover is: a round corner at the bottom would cut into the first letter of the text there
     val card = MaterialTheme.shapes.large.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize)
     var menu by remember { mutableStateOf<Song?>(null) }
@@ -145,14 +159,20 @@ fun HomePage(home: HomeModel, player: Player?, padding: PaddingValues, travel: @
     Column(Modifier.semantics { paneTitle = "Home" }) {
         if (top == null) PageTitle(greeting)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = padding.calculateBottomPadding()), Arrangement.spacedBy(8.dp)) {
-            if (tiles.isEmpty()) {
+            if (lists.isEmpty()) {
                 // at the top and not in the middle: the suggestions arrive a moment later, and the button must not jump then
                 Text("Like a song or make a playlist, and it shows up here", Modifier.padding(horizontal = 16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onSearch, Modifier.padding(horizontal = 16.dp)) { Text("Find a song") }
             }
             if (top != null) {
-                TopPicture(top.songs.first { it.cover.isNotEmpty() }.cover, Modifier) {
-                    Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp)) {
+                TopPicture(top.songs.first { it.cover.isNotEmpty() }.cover, travel(top.id)) {
+                    // the page's colour behind the words, or a busy cover makes them hard to read
+                    val page = MaterialTheme.colorScheme.surface
+                    Column(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                            .background(Brush.verticalGradient(0f to page.copy(alpha = 0f), .35f to page.copy(alpha = .7f), 1f to page))
+                            .padding(start = 16.dp, end = 16.dp, top = 48.dp),
+                    ) {
                         Text(greeting, style = MaterialTheme.typography.titleMedium)
                         Text(top.name, Modifier.semantics { heading() }, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLargeEmphasized)
                         Text(count(top.songs), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -186,7 +206,7 @@ fun HomePage(home: HomeModel, player: Player?, padding: PaddingValues, travel: @
             }
             // the suggestions come last: they arrive a moment after the page, and nothing above them moves then
             // each row with the list that a tap on it plays
-            val shelves = (if (liked.songs.isEmpty()) emptyList() else listOf(Shelf("Liked lately", liked.songs.take(10)) to liked.songs)) + home.shelves.map { it to it.songs }
+            val shelves = (if (Played.songs.isEmpty()) emptyList() else listOf(Shelf("Played lately", Played.songs.take(10)) to Played.songs)) + home.shelves.map { it to it.songs }
             shelves.forEach { (shelf, queue) ->
                 Text(
                     shelf.title, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).semantics { heading() },
@@ -235,6 +255,8 @@ fun SearchPage(model: SearchModel, player: Player?, padding: PaddingValues) {
     }
     val earlier = model.earlier
     val suggestions = model.suggestions
+    val openArtist = LocalArtist.current
+    val artists = remember(Library.playlists, Played.songs) { favourites(Played.songs + Library.playlists.flatMap { it.songs }) }
     val title = when { // TalkBack says it whenever it changes
         model.query == null -> "Search"
         model.loading -> "Loading"
@@ -249,17 +271,18 @@ fun SearchPage(model: SearchModel, player: Player?, padding: PaddingValues) {
         val sign = PaddingValues(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding())
         when {
             // what could be searched for, until a search is made and again once its text is changed
-            text != model.query && (earlier.isNotEmpty() || suggestions.isNotEmpty()) -> {
+            text != model.query && (earlier.isNotEmpty() || suggestions.isNotEmpty() || (text.isBlank() && artists.isNotEmpty())) -> {
                 // shortcut: on Android 8 to 10 the keyboard's space can stay after it is gone, the list then only scrolls in the upper part
                 LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = below) {
-                    if (text.isBlank()) {
+                    if (text.isBlank() && artists.isNotEmpty()) {
+                        item { Above("Your artists") }
                         item {
-                            Text(
-                                "Recent searches", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
-                                MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall,
-                            )
+                            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                                rows(artists, { it.artist }) { Artist(it) { openArtist(it.artist) } }
+                            }
                         }
                     }
+                    if (text.isBlank() && earlier.isNotEmpty()) item { Above("Recent searches") }
                     rows(earlier, { "earlier $it" }) {
                         Hint(it, R.drawable.history, Modifier.animateItem(), { search(it) }) {
                             IconButton({ model.forget(it) }) { Icon(painterResource(R.drawable.close), "Remove $it from your searches") }
@@ -273,6 +296,23 @@ fun SearchPage(model: SearchModel, player: Player?, padding: PaddingValues) {
             else -> Sign(if (model.query == null) "Find songs on YouTube Music" else model.message, sign)
         }
     }
+}
+
+/** The name of a part of the search page. */
+@Composable
+private fun Above(title: String) = Text(
+    title, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
+    MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall,
+)
+
+/** The artist of a [song], with its cover for a face. */
+@Composable
+private fun Artist(song: Song, onClick: () -> Unit) = Column(
+    Modifier.width(104.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onClick).padding(8.dp),
+    Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
+) {
+    Cover(song.cover, CircleShape, Modifier.size(88.dp))
+    Text(song.artist, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
 }
 
 /** A search to tap instead of typing it. */
@@ -442,39 +482,37 @@ private fun PlaylistCover(playlist: Playlist, modifier: Modifier, shape: Shape =
     }
 }
 
-private fun count(songs: List<Song>) = if (songs.size == 1) "1 song" else "%,d songs".format(songs.size)
+internal fun count(songs: List<Song>) = if (songs.size == 1) "1 song" else "%,d songs".format(songs.size)
 
-private fun length(songs: List<Song>): String {
+internal fun length(songs: List<Song>): String {
     val minutes = songs.sumOf { it.seconds } / 60
     return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
 }
 
 @Composable
 fun PlaylistPage(playlist: Playlist, player: Player?, padding: PaddingValues, travel: Modifier, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
     val list = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
-    val own = playlist.id != Library.LIKED
-    // the picture of the list lies under the bar, which only gets a colour once the list has moved on
-    val bar by animateColorAsState(MaterialTheme.colorScheme.surface.copy(alpha = if (scrolled) 1f else 0f), MaterialTheme.motionScheme.fastEffectsSpec())
-    Box(Modifier.semantics { paneTitle = playlist.name }) {
-        SongList(playlist.songs, player, playlist.id, list, PaddingValues(bottom = padding.calculateBottomPadding())) {
-            PlaylistHeader(playlist, player, travel)
+    PicturePage(playlist.name, list, onClose, {
+        if (playlist.id != Library.LIKED) {
+            BarButton(R.drawable.edit, "Rename") { renaming = true }
+            BarButton(R.drawable.delete, "Delete") { deleting = true }
         }
-        TopAppBar(
-            title = { AnimatedVisibility(scrolled, enter = fadeIn(), exit = fadeOut()) { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-            navigationIcon = { IconButton(onClose) { Icon(painterResource(R.drawable.back), "Back") } },
-            actions = {
-                if (own) {
-                    IconButton({ renaming = true }) { Icon(painterResource(R.drawable.edit), "Rename") }
-                    IconButton({ deleting = true }) { Icon(painterResource(R.drawable.delete), "Delete") }
+    }) {
+        SongList(playlist.songs, player, playlist.id, list, PaddingValues(bottom = padding.calculateBottomPadding())) {
+            val songs = playlist.songs
+            ListHeader(playlist.name, if (songs.isEmpty()) "" else "${count(songs)} • ${length(songs)}", songs.firstOrNull { it.cover.isNotEmpty() }?.cover.orEmpty(), songs, player, travel) {
+                if (songs.isEmpty()) {
+                    Text(
+                        if (playlist.id == Library.LIKED) "Tap the heart while a song plays, and it appears here" else "Search for a song, tap the three dots beside it and tick this playlist",
+                        Modifier.padding(top = 8.dp),
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
-            },
-            // the buttons at the end are grey by themselves, which a picture can swallow
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = bar, actionIconContentColor = MaterialTheme.colorScheme.onSurface),
-        )
+            }
+        }
     }
     if (renaming) PlaylistDialog("Rename playlist", { "Rename" }, playlist.name, onClose = { renaming = false }) { Library.rename(playlist.id, it) }
     if (deleting) {
@@ -493,29 +531,50 @@ fun PlaylistPage(playlist: Playlist, player: Player?, padding: PaddingValues, tr
     }
 }
 
-/** The cover across the top, and below it the name and the two ways to start. */
+/** A page whose picture lies under the bar at the top. The bar only gets a colour and the [title] once the [list] has moved on. Use [BarButton] for the [actions]. */
 @Composable
-private fun PlaylistHeader(playlist: Playlist, player: Player?, travel: Modifier) {
-    val liked = playlist.id == Library.LIKED
-    val songs = playlist.songs
-    val cover = songs.firstOrNull { it.cover.isNotEmpty() }?.cover
+fun PicturePage(title: String, list: LazyListState, onClose: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable () -> Unit) {
+    BackHandler(onBack = onClose)
+    val picture = with(LocalDensity.current) { (topHeight() - 64.dp).toPx() }
+    val scrolled by remember(list, picture) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > picture } }
+    val bar by animateColorAsState(MaterialTheme.colorScheme.surface.copy(alpha = if (scrolled) 1f else 0f), MaterialTheme.motionScheme.fastEffectsSpec())
+    Box(Modifier.fillMaxSize().semantics { paneTitle = title }) {
+        content()
+        TopAppBar(
+            title = { AnimatedVisibility(scrolled, enter = fadeIn(), exit = fadeOut()) { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+            navigationIcon = { BarButton(R.drawable.back, "Back", onClick = onClose) },
+            actions = actions,
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = bar),
+        )
+    }
+}
+
+/** A button on a picture, which could swallow it without the disc. */
+@Composable
+fun BarButton(icon: Int, text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    IconButton(
+        onClick, Modifier.padding(horizontal = 4.dp), enabled,
+        colors = IconButtonDefaults.iconButtonColors(colors.surface.copy(alpha = .5f), colors.onSurface, colors.surface.copy(alpha = .5f)),
+    ) { Icon(painterResource(icon), text) }
+}
+
+/** The cover across the top, below it the name and the ways to start, and then [more]. Without [large] the cover is taken as it is. */
+@Composable
+fun ListHeader(
+    name: String, about: String, cover: String, songs: List<Song>, player: Player?,
+    travel: Modifier = Modifier, large: Boolean = true, more: @Composable ColumnScope.() -> Unit = {},
+) = Column {
     // without a picture the name starts below the bar
-    if (cover == null) Spacer(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets).height(TopAppBarDefaults.TopAppBarExpandedHeight))
-    else TopPicture(cover, travel) {}
+    if (cover.isEmpty()) Spacer(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets).height(TopAppBarDefaults.TopAppBarExpandedHeight))
+    else TopPicture(cover, travel, large) {}
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
         Text(
-            playlist.name, Modifier.semantics { heading() },
+            name, Modifier.semantics { heading() },
             textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMediumEmphasized,
         )
-        if (songs.isEmpty()) {
-            Text(
-                if (liked) "Tap the heart while a song plays, and it appears here" else "Search for a song, tap the three dots beside it and tick this playlist",
-                Modifier.padding(top = 8.dp),
-                MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        } else {
-            Text("${count(songs)} • ${length(songs)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        if (about.isNotEmpty()) Text(about, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        if (songs.isNotEmpty()) {
             // large text puts the second button below the first
             FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
                 StartButton("Shuffle", R.drawable.shuffle, false) {
@@ -525,6 +584,28 @@ private fun PlaylistHeader(playlist: Playlist, player: Player?, travel: Modifier
                 StartButton("Play", R.drawable.play, true) { player?.playSongs(songs, 0) }
             }
         }
+        more()
+    }
+}
+
+/** What [load] brings, or a sign while it does or why it failed. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun <T> Loaded(key: Any, modifier: Modifier, load: suspend () -> T, content: @Composable (T) -> Unit) {
+    var tries by remember { mutableIntStateOf(0) }
+    val found by produceState<Result<T>?>(null, key, tries) {
+        value = null
+        value = try {
+            Result.success(load())
+        } catch (e: IOException) {
+            Result.failure(e)
+        }
+    }
+    found?.onSuccess { return content(it) }
+    Column(modifier.padding(horizontal = 24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        val problem = found?.exceptionOrNull() ?: return@Column LoadingIndicator(Modifier.semantics { contentDescription = "Loading" })
+        Text(problem.message.orEmpty(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+        FilledTonalButton({ tries++ }) { Text("Try again") }
     }
 }
 

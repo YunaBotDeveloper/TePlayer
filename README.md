@@ -23,7 +23,9 @@ Works without an account. With YouTube Premium you can sign in for 256 kbps soun
 
 | | |
 |---|---|
-| 🔎 **Search and play** | The search box suggests while you type and keeps your earlier searches on the phone. Tap a song and the rest of the list follows, then similar songs. Shuffle, repeat, or look at the queue. The home screen suggests songs like the ones you played, and what YouTube Music suggests. The music goes on when the app is closed, with controls in the notification and on the lock screen. |
+| 🔎 **Search and play** | The search box suggests while you type and keeps your earlier searches on the phone. Before you type, it shows the artists you like and play most. Tap a song and the rest of the list follows, then similar songs. Shuffle, repeat, or change the queue: play a song next, add, move and remove songs. A sleep timer stops the music after a while or at the end of the song. The home screen suggests songs like the ones you played, and what YouTube Music suggests. The music goes on when the app is closed, with controls in the notification and on the lock screen. |
+| 🎤 **Lyrics** | The line that is sung lights up, word by word for many popular songs, and a tap on a line jumps there. They come from [lrc.red](https://lrc.red) and [LRCLIB](https://lrclib.net), two free collections. Opening the lyrics sends them the title and the artist of the song, nothing is sent before. |
+| 👤 **Artists and albums** | The most played songs, albums and singles of an artist. |
 | ❤️ **Your library** | Like songs, make playlists, and copy a whole YouTube Music playlist by its link. All of it is stored on your phone. |
 | 🎧 **YouTube Premium** | Sign in on Google's own page for 256 kbps sound, your liked music and your private playlists. |
 | 🎨 **Material 3** | The app is black and white, the player takes its colours from the album cover (Android 8.1 or newer). Light, dark, or like your phone. |
@@ -85,12 +87,14 @@ flowchart TB
 | File | What is in it |
 |---|---|
 | `YouTube.kt` | Search, playlists and sound without an account |
-| `Account.kt`, `SignInActivity.kt` | The sign-in, Premium sound and private playlists |
+| `Account.kt`, `SignInActivity.kt` | The sign-in, Premium sound and private playlists, and what YouTube Music shows everyone: suggestions, artists and albums |
 | `Solver.kt`, `assets/solver.js` | Unscrambles the links to Premium sound |
 | `PlaybackService.kt`, `Player.kt` | Plays the queue in the background |
+| `Queue.kt`, `QueueUi.kt`, `SleepTimer.kt` | Changes the queue, and stops the music by itself |
+| `Lyrics.kt`, `LyricsUi.kt` | Lyrics from lrc.red and LRCLIB |
 | `Library.kt` | Liked songs and playlists, saved as one JSON file |
 | `HomeModel.kt` | The suggestions on the home screen, and the songs played lately, which stay on the phone |
-| `MainActivity.kt`, `Screens.kt`, `SongList.kt`, `PlayerUi.kt`, `Dialogs.kt`, `Theme.kt` | The screens and their colours |
+| `MainActivity.kt`, `Screens.kt`, `SongList.kt`, `PlayerUi.kt`, `ArtistUi.kt`, `Dialogs.kt`, `Theme.kt` | The screens and their colours |
 | `Discord.kt`, `DiscordSetting.kt` | The song on the Discord profile |
 
 TePlayer never sees your Google password. The sign-in is stored only in the app's private folder and is left out of backups.

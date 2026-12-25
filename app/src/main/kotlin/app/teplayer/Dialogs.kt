@@ -1,11 +1,14 @@
 package app.teplayer
 
 import android.content.Intent
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,21 +19,29 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -41,6 +52,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +67,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import java.io.IOException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Makes a playlist from a name, or copies one from a link or from the user's account. */
@@ -164,54 +177,112 @@ private fun AccountPlaylists(enabled: Boolean, onLink: (String) -> Unit) {
     }
 }
 
-/** All settings, one below the other. */
+/** When the music stops by itself, or null. */
+@Composable
+fun sleepText(): String? {
+    val end = SleepTimer.endsAt ?: return if (SleepTimer.afterSong) "Stops after this song" else null
+    fun minutes() = ((end - SystemClock.elapsedRealtime()).coerceAtLeast(1) + 59_999) / 60_000
+    val left by produceState(minutes(), end) {
+        while (true) {
+            value = minutes()
+            delay(1000)
+        }
+    }
+    return "Stops in $left min"
+}
+
+/** The choices of the sleep timer. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SleepSheet(onClose: () -> Unit) {
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(onClose, sheetState = sheet) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
+            Text("Sleep timer", Modifier.padding(horizontal = 16.dp).semantics { heading() }, style = MaterialTheme.typography.headlineSmallEmphasized)
+            Text(sleepText() ?: "Stop the music after", Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            val choice = @Composable { text: String, choose: () -> Unit ->
+                ListItem(
+                    onClick = {
+                        choose()
+                        scope.launch { sheet.hide() }.invokeOnCompletion { onClose() }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                ) { Text(text) }
+            }
+            listOf(15, 30, 45, 60).forEach { choice("$it minutes") { SleepTimer.start(it) } }
+            choice("This song", SleepTimer::stopAfterSong)
+            if (SleepTimer.endsAt != null || SleepTimer.afterSong) choice("Turn off", SleepTimer::cancel)
+        }
+    }
+}
+
+/** All settings, in groups. */
 @Composable
 fun SettingsPage(padding: PaddingValues) {
     val context = LocalContext.current
     Column(Modifier.semantics { paneTitle = "Settings" }) {
         PageTitle("Settings")
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = padding.calculateBottomPadding())) {
-            Text("Theme", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
-            FlowRow(
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth(),
-                Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                Arrangement.spacedBy(4.dp),
-            ) {
-                ThemeChoice.entries.forEach {
-                    ToggleButton(
-                        checked = themeChoice() == it,
-                        onCheckedChange = { _ -> chooseTheme(context, it) },
-                        // they share the line; large text wraps instead
-                        modifier = (if (largeText()) Modifier else Modifier.weight(it.label.length + 4f)).semantics { role = Role.RadioButton },
-                        shapes = when (it) {
-                            ThemeChoice.LIGHT -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            ThemeChoice.DARK -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            ThemeChoice.SYSTEM -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        },
-                        colors = ToggleButtonDefaults.colors(MaterialTheme.colorScheme.surfaceContainerHighest), // the usual one hardly shows on a black page
-                    ) { Text(it.label, maxLines = 1) }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding()), Arrangement.spacedBy(24.dp)) {
+            SettingGroup("Look") {
+                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.palette), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Theme")
+                }
+                FlowRow(
+                    Modifier.padding(16.dp).fillMaxWidth(),
+                    Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    Arrangement.spacedBy(4.dp),
+                ) {
+                    ThemeChoice.entries.forEach {
+                        ToggleButton(
+                            checked = themeChoice() == it,
+                            onCheckedChange = { _ -> chooseTheme(context, it) },
+                            // they share the line; large text wraps instead
+                            modifier = (if (largeText()) Modifier else Modifier.weight(it.label.length + 4f)).semantics { role = Role.RadioButton },
+                            shapes = when (it) {
+                                ThemeChoice.LIGHT -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                ThemeChoice.DARK -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                ThemeChoice.SYSTEM -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            },
+                            colors = ToggleButtonDefaults.colors(MaterialTheme.colorScheme.surfaceContainerHighest), // the usual one hardly shows on a black page
+                        ) { Text(it.label, maxLines = 1) }
+                    }
                 }
             }
-            if (Account.signedIn) {
-                SettingRow("YouTube account", "You are signed in") { TextButton(Account::signOut) { Text("Sign out") } }
-            } else {
-                SettingRow("YouTube account", "YouTube does not allow other apps to use your account. In the worst case it could block it.") {
-                    // one page, also after two quick taps
-                    TextButton({ context.startActivity(Intent(context, SignInActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) }) { Text("Sign in") }
+            SettingGroup("Accounts") {
+                if (Account.signedIn) {
+                    SettingRow(R.drawable.person, "YouTube account", "You are signed in") { TextButton(Account::signOut) { Text("Sign out") } }
+                } else {
+                    SettingRow(R.drawable.person, "YouTube account", "YouTube does not allow other apps to use your account. In the worst case it could block it.") {
+                        // one page, also after two quick taps
+                        FilledTonalButton({ context.startActivity(Intent(context, SignInActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)) }) { Text("Sign in") }
+                    }
                 }
+                DiscordSetting()
             }
-            DiscordSetting()
-            SettingRow("Played songs", "Kept only on this phone, for the suggestions on Home") {
-                TextButton(Played::clear, enabled = Played.songs.isNotEmpty()) { Text("Clear") }
+            SettingGroup("Privacy") {
+                SettingRow(R.drawable.history, "Played songs", "Kept only on this phone, for the suggestions on Home and Search") {
+                    TextButton(Played::clear, enabled = Played.songs.isNotEmpty()) { Text("Clear") }
+                }
+                SettingRow(R.drawable.lyrics, "Lyrics", "When you open the lyrics of a song, its title and artist are sent to lrc.red and lrclib.net")
             }
         }
     }
 }
 
-/** One setting with its control at the end. */
+/** Settings that belong together, on one card. */
 @Composable
-fun SettingRow(title: String, text: String, modifier: Modifier = Modifier, control: @Composable () -> Unit) = ListItem(
+fun SettingGroup(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(title, Modifier.semantics { heading() }, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+    Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.extraLarge, MaterialTheme.colorScheme.surfaceContainer) { Column(content = content) }
+}
+
+/** One setting with its control at the end, or only something to know. */
+@Composable
+fun SettingRow(icon: Int, title: String, text: String, modifier: Modifier = Modifier, control: (@Composable () -> Unit)? = null) = ListItem(
     modifier = modifier,
+    leadingContent = if (largeText()) null else { { Icon(painterResource(icon), null) } }, // the words need the room
     supportingContent = { Text(text) },
     trailingContent = control,
     verticalAlignment = Alignment.CenterVertically,

@@ -19,6 +19,7 @@ fun DiscordSetting() {
     val context = LocalContext.current
     val login by Discord.login(context).collectAsState()
     SettingRow(
+        R.drawable.forum,
         "Discord",
         Discord.problem ?: "Show the song you play on your profile",
         Modifier.toggleable(login != null, role = Role.Switch) { if (it) Discord.signIn(context) else Discord.signOut() },

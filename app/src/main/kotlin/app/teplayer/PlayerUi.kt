@@ -9,7 +9,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,12 +37,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconToggleButton
@@ -55,6 +60,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -161,12 +167,14 @@ fun PlayerBar(player: Player, song: Song, modifier: Modifier, onOpen: () -> Unit
     }
 }
 
-/** Everything on the full-screen player. Its colours come from the theme around it. [cover] is asked for one that fills its place, or for a square one. */
+/** Everything on the full-screen player. Its colours come from the theme around it. [cover] is asked for one that fills its place, or for a square one, and for a sign while the song loads. */
 @Composable
-fun FullPlayer(player: Player, song: Song, onClose: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit, cover: @Composable (filling: Boolean) -> Unit) {
+fun FullPlayer(player: Player, song: Song, onClose: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit, onSleep: () -> Unit, cover: @Composable (filling: Boolean, sign: Boolean) -> Unit) {
     val window = LocalWindowInfo.current.containerDpSize
     val low = window.height < 480.dp
     val scroll = rememberScrollState()
+    var lyrics by remember { mutableStateOf(false) } // in place of the cover
+    val page = MaterialTheme.colorScheme.surface
     // not safeDrawing: up to Android 10 the keyboard can leave its space in there after it is gone
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val beside = window.width >= 600.dp && window.width > window.height // the cover beside the buttons
@@ -177,7 +185,10 @@ fun FullPlayer(player: Player, song: Song, onClose: () -> Unit, onQueue: () -> U
                 Modifier.fillMaxSize().windowInsetsPadding(bars).padding(horizontal = 64.dp, vertical = 8.dp),
                 Arrangement.spacedBy(32.dp), Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) { cover(false) }
+                Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
+                    cover(false, !lyrics)
+                    if (lyrics) LyricsPane(player, song, Modifier.fillMaxSize().background(page))
+                }
                 Box(Modifier.weight(1f), Alignment.Center) {
                     Column(Modifier.widthIn(max = 480.dp).verticalScroll(scroll, scroll.maxValue > 0)) { Controls(player, song, low) }
                 }
@@ -189,31 +200,91 @@ fun FullPlayer(player: Player, song: Song, onClose: () -> Unit, onQueue: () -> U
                 Spacer(Modifier.height(top)) // keeps the title below those buttons when there is no room for a cover
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     // up to the top of the screen: what is too high for its place is centred, so half of it is moved
-                    if (maxHeight > 24.dp) Box(Modifier.offset(y = -top / 2).requiredHeight(maxHeight + top)) { cover(true) }
+                    if (maxHeight > 24.dp) Box(Modifier.offset(y = -top / 2).requiredHeight(maxHeight + top)) {
+                        cover(true, !lyrics) // the sign would shine through the lyrics
+                        if (lyrics) Box(Modifier.fillMaxSize().background(page.copy(alpha = .85f)))
+                    }
+                    if (lyrics) LyricsPane(player, song, Modifier.fillMaxSize())
                 }
                 Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 560.dp).windowInsetsPadding(bars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 24.dp)) {
                     Controls(player, song, low)
-                    Spacer(Modifier.height(32.dp))
+                    // down here a thumb reaches them
+                    Row(Modifier.padding(top = 16.dp, bottom = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        UpNext(player, Modifier.weight(1f), onQueue)
+                        LyricsButton(lyrics) { lyrics = it }
+                        More(song, onMenu)
+                    }
                 }
             }
         }
         Box(Modifier.fillMaxWidth().windowInsetsPadding(bars)) {
             val corner = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            IconButton(onClose, corner) { Icon(painterResource(R.drawable.down), "Close the player", Modifier.size(32.dp)) }
-            if (!beside) Text("Now playing", Modifier.align(Alignment.TopCenter).padding(top = 18.dp), maxLines = 1, style = MaterialTheme.typography.labelLarge)
-            Row(corner.align(Alignment.TopEnd)) {
+            Box(corner) { BarButton(R.drawable.down, "Close the player", onClick = onClose) }
+            val sleep = sleepText()
+            if (!beside && sleep != null) SleepSign(sleep, Modifier.align(Alignment.TopCenter).padding(top = 4.dp), onSleep)
+            // a phone on its side has no room for them below the other buttons
+            if (beside) Row(corner.align(Alignment.TopEnd)) {
+                if (sleep != null) SleepSign(sleep, Modifier, onSleep)
+                LyricsButton(lyrics) { lyrics = it }
                 IconButton(onQueue) { Icon(painterResource(R.drawable.queue), "Queue") }
-                IconButton(onMenu) { Icon(painterResource(R.drawable.more), "More for ${song.title}") }
+                More(song, onMenu)
             }
         }
     }
 }
 
-/** The cover of the song that plays, with a moving sign while it loads. With [shrink] it is smaller while the song is paused. */
+/** Says when the music stops, a tap changes it. */
+@Composable
+private fun SleepSign(text: String, modifier: Modifier, onSleep: () -> Unit) =
+    TextButton(onSleep, modifier, colors = ButtonDefaults.textButtonColors(MaterialTheme.colorScheme.surface.copy(alpha = .5f), LocalContentColor.current), contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+        Icon(painterResource(R.drawable.bedtime), null, Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(text, maxLines = 1)
+    }
+
+@Composable
+private fun LyricsButton(on: Boolean, onChange: (Boolean) -> Unit) =
+    FilledTonalIconToggleButton(on, onChange, colors = onOffColors()) { Icon(painterResource(R.drawable.lyrics), "Lyrics") }
+
+/** What is on has a disc behind it: a colour alone would not tell, the player's colours change with every cover. */
+@Composable
+private fun onOffColors() = IconButtonDefaults.filledTonalIconToggleButtonColors(
+    containerColor = Color.Transparent,
+    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer, checkedContentColor = MaterialTheme.colorScheme.primary,
+)
+
+@Composable
+private fun More(song: Song, onMenu: () -> Unit) = IconButton(onMenu) { Icon(painterResource(R.drawable.more), "More for ${song.title}") }
+
+/** Opens the queue, and says which song comes next. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun UpNext(player: Player, modifier: Modifier, onQueue: () -> Unit) {
+    val next by produceState<String?>(null, player) {
+        player.observeState(
+            Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
+        ) {
+            val item = when {
+                it.repeatMode == Player.REPEAT_MODE_ONE -> it.currentMediaItem
+                it.hasNextMediaItem() -> it.getMediaItemAt(it.nextMediaItemIndex)
+                else -> null
+            }
+            value = item?.toSong()?.title
+        }.observe()
+    }
+    Surface(onQueue, modifier, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.queue), "Queue")
+            Text(next?.takeIf { !SleepTimer.afterSong }?.let { "Up next: $it" } ?: "Queue", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** The cover of the song that plays, with a moving [sign] while it loads. With [shrink] it is smaller while the song is paused. */
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun NowCover(player: Player, song: Song, shape: Shape, modifier: Modifier, large: Boolean = false, shrink: Boolean = true) {
+fun NowCover(player: Player, song: Song, shape: Shape, modifier: Modifier, large: Boolean = false, shrink: Boolean = true, sign: Boolean = true) {
     val size by animateFloatAsState(if (shrink && rememberPlayPauseButtonState(player).showPlay) .86f else 1f, MaterialTheme.motionScheme.defaultSpatialSpec())
     val loading by produceState(false, player) {
         player.observeState(Player.EVENT_PLAYBACK_STATE_CHANGED) { value = it.playbackState == Player.STATE_BUFFERING }.observe()
@@ -226,7 +297,7 @@ fun NowCover(player: Player, song: Song, shape: Shape, modifier: Modifier, large
         Alignment.Center,
     ) {
         Cover(song.cover, shape, Modifier.fillMaxSize(), large)
-        AnimatedVisibility(loading, Modifier.sizeIn(maxWidth = 96.dp, maxHeight = 96.dp).fillMaxSize(.75f), enter = fadeIn(tween(100, 200)), exit = fadeOut()) {
+        AnimatedVisibility(loading && sign, Modifier.sizeIn(maxWidth = 96.dp, maxHeight = 96.dp).fillMaxSize(.75f), enter = fadeIn(tween(100, 200)), exit = fadeOut()) {
             ContainedLoadingIndicator(Modifier.fillMaxSize().semantics { contentDescription = "Loading" })
         }
     }
@@ -249,9 +320,11 @@ private fun ColumnScope.Controls(player: Player, song: Song, low: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // with some covers the artist is as red as an error
                 if (problem != null) Icon(painterResource(R.drawable.error), null, Modifier.padding(end = 8.dp).size(20.dp), colors.error)
+                val openArtist = LocalArtist.current
                 Text(
                     problem ?: song.artist,
-                    Modifier.semantics { if (problem != null) liveRegion = LiveRegionMode.Polite },
+                    if (problem != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    else Modifier.clickable(song.artist.isNotBlank(), "Go to artist") { openArtist(song.artist) },
                     color = if (problem == null) colors.onSurfaceVariant else colors.error,
                     maxLines = if (problem == null) 2 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis,
@@ -269,10 +342,7 @@ private fun ColumnScope.Controls(player: Player, song: Song, low: Boolean) {
     val shuffle = rememberShuffleButtonState(player)
     val repeat = rememberRepeatButtonState(player, listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL, Player.REPEAT_MODE_ONE))
     val mode = repeat.repeatModeState
-    // what is on has a disc behind it: a colour alone would not tell, the player's colours change with every cover
-    val onOff = IconButtonDefaults.filledTonalIconToggleButtonColors(
-        containerColor = Color.Transparent, checkedContainerColor = colors.secondaryContainer, checkedContentColor = colors.primary,
-    )
+    val onOff = onOffColors()
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         FilledTonalIconToggleButton(shuffle.shuffleOn, { shuffle.onClick() }, enabled = shuffle.isEnabled, colors = onOff) {
             Icon(painterResource(R.drawable.shuffle), "Shuffle")

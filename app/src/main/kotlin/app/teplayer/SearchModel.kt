@@ -112,3 +112,7 @@ internal fun List<String>.withNewest(search: String): List<String> {
     val line = search.trim().replace(Regex("\\s+"), " ")
     return (listOf(line) + filter { !it.equals(line, ignoreCase = true) }).filter { it.isNotEmpty() }.take(50)
 }
+
+/** One song of each artist, those with the most songs first. */
+internal fun favourites(songs: List<Song>): List<Song> = songs.filter { it.artist.isNotBlank() }.groupBy { it.artist }.values
+    .sortedByDescending { it.size }.take(12).map { all -> all.firstOrNull { it.cover.isNotEmpty() } ?: all.first() }
