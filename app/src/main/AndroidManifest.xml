@@ -9,8 +9,8 @@
     <application
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="TePlayer"
-        android:theme="@style/Theme.TePlayer">
+        android:label="YunaPlayer"
+        android:theme="@style/Theme.YunaPlayer">
 
         <!-- configChanges: Compose adapts by itself, and restarting the screen would lose a queue that was paused for long -->
         <!-- stateAlwaysHidden: the search box keeps the focus, so on tablets the keyboard would open at every return -->

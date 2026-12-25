@@ -13,5 +13,5 @@ dependencyResolutionManagement {
         maven("https://jitpack.io") { content { includeGroup("com.github.TeamNewPipe") } }
     }
 }
-rootProject.name = "TePlayer"
+rootProject.name = "YunaPlayer"
 include(":app")

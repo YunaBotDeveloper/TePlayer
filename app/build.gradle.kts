@@ -9,10 +9,10 @@ plugins {
 val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use(::load) }
 
 android {
-    namespace = "app.teplayer"
+    namespace = "app.yunaplayer"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
-        applicationId = "app.teplayer"
+        applicationId = "app.teplayer" // from before the app was renamed: with another ID Android installs a second app without the library
         minSdk = 26
         targetSdk = 37
         versionCode = 4

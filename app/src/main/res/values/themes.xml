@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- only seen while the app opens, the rest is TePlayerTheme -->
-    <style name="Theme.TePlayer" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- only seen while the app opens, the rest is YunaPlayerTheme -->
+    <style name="Theme.YunaPlayer" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FFFFFF</item>
     </style>
 </resources>

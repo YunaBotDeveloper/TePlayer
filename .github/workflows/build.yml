@@ -24,7 +24,7 @@ jobs:
           KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE" ]; then
-            echo "::warning::No KEYSTORE_BASE64 secret: this APK has a throwaway key and cannot update an installed TePlayer"
+            echo "::warning::No KEYSTORE_BASE64 secret: this APK has a throwaway key and cannot update an installed YunaPlayer"
             exit 0
           fi
           mkdir -p ~/.android
