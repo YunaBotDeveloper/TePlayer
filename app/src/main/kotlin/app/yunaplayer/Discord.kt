@@ -306,14 +306,19 @@ object Discord {
 
     private suspend fun presence(playing: Playing, status: String, access: String): JSONObject {
         val song = playing.song
+        val link = "https://music.youtube.com/watch?v=${song.id}"
         val activity = JSONObject()
             .put("name", "YunaPlayer")
             .put("type", 2) // "Listening to"
             .put("application_id", APP)
             .put("details", fit(song.title))
+            .put("details_url", link)
             .put("state", fit(song.artist))
             .put("timestamps", JSONObject().put("start", playing.start).put("end", playing.start + song.seconds * 1000))
             .put("assets", cover(song.cover, access)?.let { JSONObject().put("large_image", it) })
+            // Discord does not document this form of a button. Only other people see it, not the user
+            .put("buttons", JSONArray().put("Listen on YouTube Music"))
+            .put("metadata", JSONObject().put("button_urls", JSONArray().put(link)))
         return JSONObject()
             .put("activities", JSONArray().put(activity))
             .put("status", status)

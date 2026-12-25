@@ -136,6 +136,10 @@ class DiscordTest {
         assertEquals("Nguyễn Văn Ánh", song.getString("state"))
         assertEquals("mp:external/rain", song.getJSONObject("assets").getString("large_image"))
         assertEquals(1_211_000, song.getJSONObject("timestamps").getLong("end"))
+        val link = "https://music.youtube.com/watch?v=aaaaaaaaaaa"
+        assertEquals(link, song.getString("details_url"))
+        assertEquals(1, song.getJSONArray("buttons").length())
+        assertEquals(link, song.getJSONObject("metadata").getJSONArray("button_urls").getString(0))
 
         // skipping through songs only shows the last one
         playing.value = Discord.Playing(rain, 2_000_000)
