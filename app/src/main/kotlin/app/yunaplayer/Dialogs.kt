@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.ShapeDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -225,30 +226,7 @@ fun SettingsPage(padding: PaddingValues) {
         PageTitle("Settings")
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding()), Arrangement.spacedBy(24.dp)) {
             SettingGroup("Look") {
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Icon(painterResource(R.drawable.palette), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Theme")
-                }
-                FlowRow(
-                    Modifier.padding(16.dp).fillMaxWidth(),
-                    Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    Arrangement.spacedBy(4.dp),
-                ) {
-                    ThemeChoice.entries.forEach {
-                        ToggleButton(
-                            checked = themeChoice() == it,
-                            onCheckedChange = { _ -> chooseTheme(context, it) },
-                            // they share the line; large text wraps instead
-                            modifier = (if (largeText()) Modifier else Modifier.weight(it.label.length + 4f)).semantics { role = Role.RadioButton },
-                            shapes = when (it) {
-                                ThemeChoice.LIGHT -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                ThemeChoice.DARK -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                ThemeChoice.SYSTEM -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            },
-                            colors = ToggleButtonDefaults.colors(MaterialTheme.colorScheme.surfaceContainerHighest), // the usual one hardly shows on a black page
-                        ) { Text(it.label, maxLines = 1) }
-                    }
-                }
+                SettingChoice(R.drawable.palette, "Theme", ThemeChoice.entries, themeChoice(), ThemeChoice::label) { chooseTheme(context, it) }
             }
             SettingGroup("Accounts") {
                 if (Account.signedIn) {
@@ -276,6 +254,37 @@ fun SettingsPage(padding: PaddingValues) {
 fun SettingGroup(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(title, Modifier.semantics { heading() }, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
     Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.extraLarge, MaterialTheme.colorScheme.surfaceContainer) { Column(content = content) }
+}
+
+/** One setting with a few answers, of which one is chosen. */
+@Composable
+fun <T> SettingChoice(icon: Int, title: String, choices: List<T>, chosen: T, label: (T) -> String, choose: (T) -> Unit) {
+    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title)
+    }
+    FlowRow(
+        Modifier.padding(16.dp).fillMaxWidth(),
+        Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        Arrangement.spacedBy(4.dp),
+    ) {
+        choices.forEach {
+            ToggleButton(
+                checked = chosen == it,
+                onCheckedChange = { _ -> choose(it) },
+                // equal parts of the line; large text wraps instead
+                modifier = (if (largeText()) Modifier else Modifier.weight(1f)).semantics { role = Role.RadioButton },
+                // the chosen one keeps its shape, as a full pill it does not fit to the others
+                shapes = when (it) {
+                    choices.first() -> ButtonGroupDefaults.connectedLeadingButtonShapes(checkedShape = ButtonGroupDefaults.connectedLeadingButtonShape)
+                    choices.last() -> ButtonGroupDefaults.connectedTrailingButtonShapes(checkedShape = ButtonGroupDefaults.connectedTrailingButtonShape)
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes(checkedShape = ShapeDefaults.Small)
+                },
+                colors = ToggleButtonDefaults.colors(MaterialTheme.colorScheme.surfaceContainerHighest), // the usual one hardly shows on a black page
+                contentPadding = PaddingValues(if (largeText()) 16.dp else 4.dp, 8.dp), // a third of the line is narrow for the words
+            ) { Text(label(it), maxLines = 1) }
+        }
+    }
 }
 
 /** One setting with its control at the end, or only something to know. */

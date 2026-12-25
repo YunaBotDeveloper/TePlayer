@@ -115,6 +115,7 @@ class DiscordTest {
 
     @After fun stop() {
         pause()
+        Discord.line.value = DiscordLine.TITLE
         server.shutdown()
     }
 
@@ -136,10 +137,8 @@ class DiscordTest {
         assertEquals("Nguyễn Văn Ánh", song.getString("state"))
         assertEquals("mp:external/rain", song.getJSONObject("assets").getString("large_image"))
         assertEquals(1_211_000, song.getJSONObject("timestamps").getLong("end"))
-        val link = "https://music.youtube.com/watch?v=aaaaaaaaaaa"
-        assertEquals(link, song.getString("details_url"))
-        assertEquals(1, song.getJSONArray("buttons").length())
-        assertEquals(link, song.getJSONObject("metadata").getJSONArray("button_urls").getString(0))
+        assertEquals("https://music.youtube.com/watch?v=aaaaaaaaaaa", song.getString("details_url"))
+        assertEquals(2, song.getInt("status_display_type"))
 
         // skipping through songs only shows the last one
         playing.value = Discord.Playing(rain, 2_000_000)
@@ -188,6 +187,13 @@ class DiscordTest {
         show(MutableStateFlow(Discord.Playing(moon, 0)))
         assertEquals("dnd", message(3).getString("status"))
         assertEquals("invisible", message(3).getString("status"))
+    }
+
+    @Test fun changesTheLineUnderTheName() {
+        show(MutableStateFlow(Discord.Playing(moon, 0)))
+        message(3)
+        Discord.line.value = DiscordLine.ARTIST
+        assertEquals(1, message(3).getJSONArray("activities").getJSONObject(0).getInt("status_display_type"))
     }
 
     @Test fun fitsTextsToWhatDiscordTakes() {

@@ -31,14 +31,14 @@ import androidx.core.content.edit
 import androidx.core.graphics.ColorUtils
 
 /** The user's choice between light and dark. */
-enum class ThemeChoice(val label: String) { LIGHT("Light"), DARK("Dark"), SYSTEM("Follow system") }
+enum class ThemeChoice(val label: String) { LIGHT("Light"), DARK("Dark"), SYSTEM("System") }
 
 /** With a font given, Typography fills in the bold "emphasized" styles. Without one they look like the normal ones. */
 private val typography = Typography(fontFamily = FontFamily.SansSerif)
 
 private var chosen by mutableStateOf<ThemeChoice?>(null) // null until it is changed, the saved one counts until then
 
-private fun settings(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+fun settings(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
 @Composable
 fun themeChoice(): ThemeChoice {

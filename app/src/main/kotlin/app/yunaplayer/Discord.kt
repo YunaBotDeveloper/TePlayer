@@ -8,6 +8,7 @@ import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
@@ -56,6 +57,9 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** What Discord shows under the user's name in the list of members. [type] is Discord's number for it. */
+enum class DiscordLine(val label: String, val type: Int) { APP("YunaPlayer", 0), TITLE("Song", 2), ARTIST("Artist", 1) }
+
 /**
  * Shows the playing song on the user's Discord profile. The user allows that on Discord's own page, so YunaPlayer never
  * sees their password, and what it gets can't read or write messages. Everything here is for the main thread.
@@ -87,14 +91,25 @@ object Discord {
     /** What the user has chosen in Discord. Every song has to say it again, or it would end Invisible and Do Not Disturb. */
     private val status = MutableStateFlow("online")
 
+    internal val line = MutableStateFlow(DiscordLine.TITLE)
+
     /** Why no songs are shown, for the user. */
     var problem by mutableStateOf<String?>(null)
         private set
 
     /** Null while the user does not want songs to be shown. */
     fun login(context: Context): StateFlow<Login?> {
-        if (file == null) open(File(context.noBackupFilesDir, "discord.json"))
+        if (file == null) {
+            val saved = settings(context).getString("discord_line", null)
+            DiscordLine.entries.find { it.name == saved }?.let { line.value = it }
+            open(File(context.noBackupFilesDir, "discord.json"))
+        }
         return login
+    }
+
+    fun chooseLine(context: Context, choice: DiscordLine) {
+        line.value = choice
+        settings(context).edit { putString("discord_line", choice.name) }
     }
 
     internal fun open(file: File, http: Lazy<OkHttpClient> = this.http) {
@@ -277,8 +292,8 @@ object Discord {
                             ready = true
                             problem = null
                             launch {
-                                combine(playing.filterNotNull(), status, ::Pair).conflate().collect { (playing, status) ->
-                                    send(3, presence(playing, status, access))
+                                combine(playing.filterNotNull(), status, line, ::Triple).conflate().collect { (playing, status, line) ->
+                                    send(3, presence(playing, status, line, access))
                                     delay(5_000) // Discord allows 5 updates in 20 seconds; songs skipped in between are left out
                                 }
                             }
@@ -304,21 +319,18 @@ object Discord {
         if (new in listOf("online", "idle", "dnd", "invisible")) status.value = new
     }
 
-    private suspend fun presence(playing: Playing, status: String, access: String): JSONObject {
+    private suspend fun presence(playing: Playing, status: String, line: DiscordLine, access: String): JSONObject {
         val song = playing.song
-        val link = "https://music.youtube.com/watch?v=${song.id}"
         val activity = JSONObject()
             .put("name", "YunaPlayer")
             .put("type", 2) // "Listening to"
             .put("application_id", APP)
             .put("details", fit(song.title))
-            .put("details_url", link)
+            .put("details_url", "https://music.youtube.com/watch?v=${song.id}")
+            .put("status_display_type", line.type)
             .put("state", fit(song.artist))
             .put("timestamps", JSONObject().put("start", playing.start).put("end", playing.start + song.seconds * 1000))
             .put("assets", cover(song.cover, access)?.let { JSONObject().put("large_image", it) })
-            // Discord does not document this form of a button. Only other people see it, not the user
-            .put("buttons", JSONArray().put("Listen on YouTube Music"))
-            .put("metadata", JSONObject().put("button_urls", JSONArray().put(link)))
         return JSONObject()
             .put("activities", JSONArray().put(activity))
             .put("status", status)

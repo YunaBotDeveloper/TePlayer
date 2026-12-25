@@ -24,6 +24,10 @@ fun DiscordSetting() {
         Discord.problem ?: "Show the song you play on your profile",
         Modifier.toggleable(login != null, role = Role.Switch) { if (it) Discord.signIn(context) else Discord.signOut() },
     ) { Switch(login != null, null) }
+    if (login != null) {
+        val line by Discord.line.collectAsState()
+        SettingChoice(R.drawable.person, "Under your name", DiscordLine.entries, line, DiscordLine::label) { Discord.chooseLine(context, it) }
+    }
 }
 
 /** Discord's page ends here. This has no screen, it only passes the answer on and brings YunaPlayer back. */
